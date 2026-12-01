@@ -1,3 +1,4 @@
+import { PUBLIC_GRAPHHOPPER_URL } from '$env/static/public';
 import { distance, type Coordinates } from '$lib/geo/coordinates';
 import { settings } from '$lib/state/settings';
 import { getElevation } from '$lib/utils';
@@ -137,7 +138,7 @@ async function getGraphHopperRoute(
     graphHopperProfile: string,
     privateRoads: boolean
 ): Promise<RoutedPoints> {
-    const response = await fetch('https://graphhopper.gpx.studio/route', {
+    const response = await fetch(PUBLIC_GRAPHHOPPER_URL || 'https://graphhopper.gpx.studio/route', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',

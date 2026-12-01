@@ -23,11 +23,46 @@ import {
     Toilet,
 } from 'lucide-static';
 import { type RasterDEMSourceSpecification, type StyleSpecification } from 'maplibre-gl';
+import { PUBLIC_MAPBOX_STYLE, PUBLIC_MAPBOX_ACCESS_TOKEN } from '$env/static/public';
 import bikerouterGravel from '$lib/data/custom/bikerouter-gravel.json';
 
 export const maptilerKeyPlaceHolder = 'MAPTILER_KEY';
 
+const mapboxStyle = PUBLIC_MAPBOX_STYLE.trim().match(
+    /^mapbox:\/\/styles\/([^/?#]+)\/([^/?#]+)\/?$/
+);
+const mapboxToken = PUBLIC_MAPBOX_ACCESS_TOKEN.trim();
+const hasMapboxStyle = Boolean(mapboxStyle && mapboxToken);
+export const mapboxBasemapName = 'Mapbox · River style';
+
 export const basemaps: { [key: string]: string | StyleSpecification } = {
+    ...(hasMapboxStyle && mapboxStyle
+        ? {
+              mapboxCustom: {
+                  version: 8 as const,
+                  sources: {
+                      mapboxCustom: {
+                          type: 'raster' as const,
+                          tiles: [
+                              `https://api.mapbox.com/styles/v1/${encodeURIComponent(mapboxStyle[1])}/${encodeURIComponent(mapboxStyle[2])}/tiles/512/{z}/{x}/{y}{ratio}?access_token=${encodeURIComponent(mapboxToken)}`,
+                          ],
+                          // Keep the logical tile size; {ratio} requests @2x on high-DPI screens.
+                          tileSize: 512,
+                          maxzoom: 22,
+                          attribution:
+                              '© <a href="https://www.mapbox.com/about/maps/" target="_blank">Mapbox</a> © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> <a href="https://www.mapbox.com/map-feedback/" target="_blank">Improve this map</a>',
+                      },
+                  },
+                  layers: [
+                      {
+                          id: 'mapboxCustom',
+                          type: 'raster' as const,
+                          source: 'mapboxCustom',
+                      },
+                  ],
+              },
+          }
+        : {}),
     libertyTopo: 'https://styles.gpx.studio/liberty-topo.json',
     libertySatellite: 'https://styles.gpx.studio/liberty-satellite.json',
     osm: 'https://styles.gpx.studio/osm.json',
@@ -827,6 +862,7 @@ export function layerGroup(node: LayerTreeType | boolean | undefined): LayerTree
 export const basemapTree: LayerTreeType = {
     basemaps: {
         world: {
+            ...(hasMapboxStyle ? { mapboxCustom: true } : {}),
             libertyTopo: true,
             libertySatellite: true,
             osm: true,
@@ -969,7 +1005,7 @@ export const overpassTree: LayerTreeType = {
 };
 
 // Default basemap used
-export const defaultBasemap = 'libertyTopo';
+export const defaultBasemap = hasMapboxStyle ? 'mapboxCustom' : 'libertyTopo';
 
 // Default overlays used (none)
 export const defaultOverlays: LayerTreeType = {
@@ -1058,6 +1094,7 @@ export const defaultOverpassQueries: LayerTreeType = {
 export const defaultBasemapTree: LayerTreeType = {
     basemaps: {
         world: {
+            ...(hasMapboxStyle ? { mapboxCustom: true } : {}),
             libertyTopo: true,
             libertySatellite: true,
             osm: true,
@@ -1546,7 +1583,7 @@ export const overpassQueryData: Record<string, OverpassQueryData> = {
 export const terrainSources: { [key: string]: RasterDEMSourceSpecification } = {
     mapterhorn: {
         type: 'raster-dem',
-        url: 'https://tiles.gpx.studio/mapterhorn.json',
+        url: 'https://tiles.mapterhorn.com/tilejson.json',
         encoding: 'terrarium',
     },
 };

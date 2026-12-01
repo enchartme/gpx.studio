@@ -5,6 +5,10 @@
     import { page } from '$app/state';
     import { map } from '$lib/components/map/map';
     import { PUBLIC_MAPTILER_KEY } from '$env/static/public';
+    import { settings } from '$lib/state/settings';
+    import { asset } from '$app/paths';
+
+    const { currentBasemap } = settings;
 
     let {
         maptilerKey = PUBLIC_MAPTILER_KEY,
@@ -51,8 +55,19 @@
     });
 </script>
 
-<div class={className}>
+<div class="relative {className}">
     <div id="map" class="h-full {webgl2Supported && !embeddedApp ? '' : 'hidden'}"></div>
+    {#if webgl2Supported && !embeddedApp && $currentBasemap === 'mapboxCustom'}
+        <a
+            href="https://www.mapbox.com/about/maps/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="absolute bottom-8 left-2 z-10"
+            aria-label="Mapbox"
+        >
+            <img src={asset('/mapbox-logo.svg')} alt="Mapbox" width="88" height="23" />
+        </a>
+    {/if}
     <div
         class="flex flex-col items-center justify-center gap-3 h-full {webgl2Supported &&
         !embeddedApp

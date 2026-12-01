@@ -3,7 +3,7 @@
     import { Label } from '$lib/components/ui/label';
     import { Checkbox } from '$lib/components/ui/checkbox';
     import CollapsibleTreeNode from '$lib/components/collapsible-tree/CollapsibleTreeNode.svelte';
-    import { type LayerTreeType } from '$lib/data/layers';
+    import { mapboxBasemapName, type LayerTreeType } from '$lib/data/layers';
     import { anySelectedLayer } from './utils';
     import { i18n } from '$lib/i18n/i18n.svelte';
     import { settings } from '$lib/state/settings';
@@ -38,6 +38,7 @@
     }
 
     function getLabel(id: string) {
+        if (id === 'mapboxCustom') return mapboxBasemapName;
         if (Object.hasOwn($customLayers, id)) {
             return $customLayers[id].name;
         }

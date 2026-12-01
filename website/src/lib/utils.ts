@@ -38,10 +38,15 @@ export function getElevation(
     };
 
     const promises = uniqueTiles.map((tile) =>
-        fetch(`https://tiles.gpx.studio/mapterhorn/${ELEVATION_ZOOM}/${tile[0]}/${tile[1]}.webp`, {
+        fetch(`https://tiles.mapterhorn.com/${ELEVATION_ZOOM}/${tile[0]}/${tile[1]}.webp`, {
             cache: 'force-cache',
         })
-            .then((response) => response.blob())
+            .then((response) => {
+                if (!response.ok) {
+                    throw new Error(`Elevation request failed: HTTP ${response.status}`);
+                }
+                return response.blob();
+            })
             .then(
                 (blob) =>
                     new Promise<void>((resolve) => {

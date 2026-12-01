@@ -1,6 +1,6 @@
 import { sveltekit } from '@sveltejs/kit/vite';
 import { enhancedImages } from '@sveltejs/enhanced-img';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type ProxyOptions } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import wasm from 'vite-plugin-wasm';
 
@@ -39,7 +39,18 @@ function desktopBuild(): Plugin {
     };
 }
 
+// Keep GraphHopper requests same-origin for local development and preview.
+const routingProxy: Record<string, ProxyOptions> = {
+    '^/api/routing/route(?:\\?|$)': {
+        target: 'https://graphhopper.gpx.studio',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/routing/, ''),
+    },
+};
+
 export default defineConfig({
+    server: { proxy: routingProxy },
+    preview: { proxy: routingProxy },
     plugins: [
         ...(desktop ? [desktopBuild()] : []),
         enhancedImages(),
