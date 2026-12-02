@@ -1,4 +1,8 @@
 <script lang="ts">
+    import { engine } from '$lib/engine';
+    import { loadFiles } from '$lib/actions/file-actions';
+    import { boundsManager } from '$lib/state/bounds';
+    import { openCollectionEntries } from './open-collection';
     import { allowedEmbeddingBasemaps } from '$lib/components/embedding/embedding';
     import {
         defaultCollectionEmbedConfig,
@@ -10,7 +14,13 @@
     import { Button } from '$lib/components/ui/button';
     import { Input } from '$lib/components/ui/input';
     import { Label } from '$lib/components/ui/label';
-    import { cloudUser, cloudGateway, listCloudFiles, requireCloudClient } from './client';
+    import {
+        cloudUser,
+        cloudGateway,
+        cloudPanel,
+        listCloudFiles,
+        requireCloudClient,
+    } from './client';
     import { CLOUD_PAGE_SIZE, type CloudFile } from './core';
     import {
         myCollections,
@@ -62,6 +72,7 @@
     let invitation = $state<Invitation | null>(null);
     let error = $state('');
     let message = $state('');
+    let openingProgress = $state('');
     let newTitle = $state('');
     let newSlug = $state('');
     let newDescription = $state('');
@@ -100,11 +111,12 @@
         disposed = true;
         busy = false;
     });
-    async function run(action: (check: () => void) => Promise<void>) {
+    async function run(action: (check: () => void) => Promise<void>, closeWhenDone = false) {
         if (busy) return;
         busy = true;
         error = '';
         message = '';
+        let succeeded = false;
         try {
             const account = collectionAccount();
             const check = () => {
@@ -113,12 +125,17 @@
             };
             await action(check);
             check();
+            succeeded = true;
         } catch (reason) {
             if (!disposed)
                 error = reason instanceof Error ? reason.message : 'The collection request failed.';
         } finally {
-            if (!disposed) busy = false;
+            if (!disposed) {
+                busy = false;
+                openingProgress = '';
+            }
         }
+        if (succeeded && closeWhenDone && !disposed) cloudPanel.set(undefined);
     }
     async function details(check: () => void) {
         inviteUrl = '';
@@ -198,6 +215,26 @@
         check();
         await details(check);
         message = 'Entry details saved.';
+    }
+    async function openAll(check: () => void) {
+        if (!active) return;
+        const snapshots = await collectionEntries(active.id);
+        check();
+        entries = snapshots;
+        if (!snapshots.length) throw Error('This collection has no accessible tracks to open.');
+        const ids = await openCollectionEntries(snapshots, {
+            check,
+            download: (path) => cloudGateway.download(path),
+            importFile: (bytes, title) =>
+                loadFiles([new File([bytes], `${title}.gpx`, { type: 'application/gpx+xml' })]),
+            progress: (done, total) => {
+                openingProgress = `Opening tracks… ${done} / ${total}`;
+            },
+        });
+        check();
+        await engine.select(ids);
+        check();
+        boundsManager.fitBoundsOnLoad(ids);
     }
     async function download(check: () => void, entry: CollectionEntry) {
         const { data, error: failure } = await requireCloudClient()
@@ -330,6 +367,17 @@
                     ? 'Submissions open'
                     : 'Submissions closed'}
             </p>
+            <div class="flex flex-wrap gap-2">
+                <Button disabled={busy || !entries.length} onclick={() => run(openAll, true)}
+                    >Open all tracks</Button
+                >
+            </div>
+            <p class="text-xs text-muted-foreground">
+                Opens accessible collection snapshots as editable local copies, including pending
+                submissions you can review. Existing drafts are kept; saved collection tracks are
+                unchanged.
+            </p>
+            {#if openingProgress}<p role="status">{openingProgress}</p>{/if}
             {#if owned}
                 <form
                     class="grid gap-2"

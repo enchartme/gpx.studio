@@ -178,3 +178,16 @@ The basemap migration adds an optional `basemap` key to `embed_config`. Existing
 configuration stays valid; missing/empty values use the Studio default. Owners
 choose a supported basemap in **Embedded view → Background map**. Unknown map IDs
 fall back to the Studio default; arbitrary style URLs are not accepted.
+
+## Open collection tracks in the editor
+
+In **Cloud → Collections**, choose a collection and click **Open all tracks**.
+Studio opens the pinned submitted snapshots as independent, editable local copies,
+selects them, fits the map to them and closes the Cloud dialog. Existing drafts
+are kept. This also works for unpublished collections; owners can open pending
+submissions, while members receive only snapshots their existing permissions allow.
+The button refreshes the entry list before opening and downloads one file at a time.
+If a download/import fails, the dialog reports how many copies opened and keeps
+them. Editing/saving these copies does not overwrite another user's cloud file
+or the collection's pinned revisions. No database or runtime configuration change
+is needed.
