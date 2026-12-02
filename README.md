@@ -9,6 +9,10 @@
 
 This repository contains the source code of the website.
 
+## Enchart fork
+
+See [Enchart deployment and cloud files](ENCHART_DEPLOYMENT.md) for local setup, Supabase save/open and Cloudflare Workers Builds publication.
+
 ## Contributing
 
 Please create an issue if you find a bug or have a feature request.

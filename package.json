@@ -1,0 +1,16 @@
+{
+    "name": "enchart-gpxstudio-cloudflare",
+    "private": true,
+    "type": "module",
+    "engines": {
+        "node": ">=24"
+    },
+    "scripts": {
+        "build": "bash scripts/build-cloudflare.sh",
+        "deploy": "wrangler deploy",
+        "dev:cloudflare": "wrangler dev"
+    },
+    "devDependencies": {
+        "wrangler": "4.170.0"
+    }
+}

@@ -1,0 +1,11 @@
+name = "gpxstudio"
+main = "worker/index.ts"
+compatibility_date = "2026-12-02"
+workers_dev = true
+
+[assets]
+directory = "./website/build"
+binding = "ASSETS"
+html_handling = "drop-trailing-slash"
+not_found_handling = "404-page"
+run_worker_first = ["/api/*"]
