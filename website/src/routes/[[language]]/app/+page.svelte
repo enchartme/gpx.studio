@@ -1,4 +1,9 @@
 <script lang="ts">
+    import {
+        publishedCollection,
+        importPublishedCollection,
+    } from '$lib/components/embedding/collection-viewer';
+    import { toast } from 'svelte-sonner';
     import { resolve } from '$app/paths';
     import GPXLayers from '$lib/components/map/gpx-layer/GPXLayers.svelte';
     import ElevationProfile from '$lib/components/elevation-profile/ElevationProfile.svelte';
@@ -19,7 +24,7 @@
     import { loadFiles } from '$lib/actions/file-actions';
     import { onMount } from 'svelte';
     import { page } from '$app/state';
-    import { goto } from '$app/navigation';
+    import { goto, replaceState } from '$app/navigation';
     import { get } from 'svelte/store';
     import { getURLForLanguage } from '$lib/utils';
     import { inDesktopApp } from '$lib/engine/backend';
@@ -93,6 +98,31 @@
             languageRestored = true;
             // in its own chunk, as the website does not need it
             import('$lib/desktop/updates').then(({ checkForUpdates }) => checkForUpdates());
+        }
+
+        const collectionSlug = page.url.searchParams.get('collection');
+        if (collectionSlug) {
+            try {
+                const collection = await publishedCollection(collectionSlug);
+                const next = new URL(page.url);
+                next.searchParams.delete('collection');
+                replaceState(
+                    resolve(`${getURLForLanguage(language, '/app')}${next.search}${next.hash}`),
+                    page.state
+                );
+                const imported = await importPublishedCollection(collection, (bytes, title) =>
+                    loadFiles([new File([bytes], `${title}.gpx`, { type: 'application/gpx+xml' })])
+                );
+                await engine.select(imported.map((row) => row.id));
+                boundsManager.fitBoundsOnLoad(imported.map((row) => row.id));
+                toast.success(
+                    'Collection opened as new local copies. Your existing drafts have been kept.'
+                );
+            } catch (reason) {
+                toast.error(
+                    reason instanceof Error ? reason.message : 'The collection could not be opened.'
+                );
+            }
         }
 
         let files: string[] = JSON.parse(page.url.searchParams.get('files') || '[]');

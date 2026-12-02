@@ -120,6 +120,11 @@ class Engine {
 
     private _storage?: Promise<Record<string, string>>;
 
+    /** A viewer reached by client navigation must reload before touching an editor instance. */
+    get storageIsOpen(): boolean {
+        return this._storage !== undefined;
+    }
+
     /**
      * Opens the storage of the browser: the files that it holds are put in the engine, and the
      * changes of the files are kept from then on. Resolves to the settings, as JSON strings by

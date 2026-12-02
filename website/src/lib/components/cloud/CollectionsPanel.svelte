@@ -1,0 +1,652 @@
+<script lang="ts">
+    import { onMount, onDestroy } from 'svelte';
+    import { resolve } from '$app/paths';
+    import { Button } from '$lib/components/ui/button';
+    import { Input } from '$lib/components/ui/input';
+    import { Label } from '$lib/components/ui/label';
+    import { cloudUser, cloudGateway, listCloudFiles, requireCloudClient } from './client';
+    import { CLOUD_PAGE_SIZE, type CloudFile } from './core';
+    import {
+        myCollections,
+        collectionEntries,
+        collectionMembers,
+        collectionInvites,
+        createCollection,
+        updateCollection,
+        submitTrack,
+        updateEntry,
+        withdrawEntry,
+        setMember,
+        createInvite,
+        revokeInvite,
+        getInvitation,
+        joinCollection,
+        clearInvitation,
+        collectionAccount,
+        type Collection,
+        type CollectionEntry,
+        type CollectionMember,
+        type Invite,
+        type Invitation,
+    } from './collections';
+
+    let {
+        busy = $bindable(false),
+        pendingToken = $bindable<string | null>(null),
+        suggestedFile = null,
+    }: {
+        busy?: boolean;
+        pendingToken?: string | null;
+        suggestedFile?: CloudFile | null;
+    } = $props();
+    let collections = $state<Collection[]>([]);
+    let selectedId = $state('');
+    let active = $derived(collections.find((row) => row.id === selectedId));
+    let owned = $derived(active?.my_role === 'owner');
+    let canSubmit = $derived(
+        owned || (active?.my_role === 'contributor' && active.submissions_open)
+    );
+    let entries = $state<CollectionEntry[]>([]);
+    let members = $state<CollectionMember[]>([]);
+    let invites = $state<Invite[]>([]);
+    let files = $state<CloudFile[]>([]);
+    let moreFiles = $state(false);
+    let libraryOffset = 0;
+    let selectedFile = $state('');
+    let invitation = $state<Invitation | null>(null);
+    let error = $state('');
+    let message = $state('');
+    let newTitle = $state('');
+    let newSlug = $state('');
+    let newDescription = $state('');
+    let title = $state('');
+    let description = $state('');
+    let submissionsOpen = $state(true);
+    let inviteRole = $state('contributor');
+    let inviteDays = $state(7);
+    let inviteUrl = $state('');
+    let disposed = false;
+
+    let mounted = $state(false);
+    let initialized = false;
+    onMount(() => {
+        mounted = true;
+    });
+    $effect(() => {
+        // Auth can mount this panel before its parent sign-in action clears busy.
+        if (!mounted || initialized || busy) return;
+        initialized = true;
+        void run(async (check) => {
+            selectedFile = suggestedFile?.id ?? '';
+            await reload(check);
+            if (pendingToken) {
+                const result = await getInvitation(pendingToken);
+                check();
+                invitation = result;
+            }
+            await loadLibrary(check);
+        });
+    });
+    onDestroy(() => {
+        disposed = true;
+        busy = false;
+    });
+    async function run(action: (check: () => void) => Promise<void>) {
+        if (busy) return;
+        busy = true;
+        error = '';
+        message = '';
+        try {
+            const account = collectionAccount();
+            const check = () => {
+                account();
+                if (disposed) throw Error('This view has closed.');
+            };
+            await action(check);
+            check();
+        } catch (reason) {
+            if (!disposed)
+                error = reason instanceof Error ? reason.message : 'The collection request failed.';
+        } finally {
+            if (!disposed) busy = false;
+        }
+    }
+    async function details(check: () => void) {
+        inviteUrl = '';
+        entries = [];
+        members = [];
+        invites = [];
+        const collection = collections.find((row) => row.id === selectedId);
+        if (!collection) return;
+        title = collection.title;
+        description = collection.description;
+        submissionsOpen = collection.submissions_open;
+        const [newEntries, newMembers, newInvites] = await Promise.all([
+            collectionEntries(collection.id),
+            collection.my_role === 'owner' ? collectionMembers(collection.id) : Promise.resolve([]),
+            collection.my_role === 'owner' ? collectionInvites(collection.id) : Promise.resolve([]),
+        ]);
+        check();
+        entries = newEntries;
+        members = newMembers;
+        invites = newInvites;
+    }
+    async function reload(check: () => void, id = selectedId) {
+        const result = await myCollections();
+        check();
+        collections = result;
+        selectedId = collections.some((row) => row.id === id) ? id : (collections[0]?.id ?? '');
+        await details(check);
+    }
+    async function loadLibrary(check: () => void, append = false) {
+        const result = await listCloudFiles(append ? libraryOffset : 0);
+        check();
+        libraryOffset = (append ? libraryOffset : 0) + result.length;
+        files = append
+            ? [...new Map([...files, ...result].map((row) => [row.id, row])).values()]
+            : result;
+        moreFiles = result.length === CLOUD_PAGE_SIZE;
+        if (suggestedFile && !files.some((row) => row.id === suggestedFile.id))
+            files = [...files, suggestedFile];
+        if (!files.some((row) => row.id === selectedFile)) selectedFile = files[0]?.id ?? '';
+    }
+    async function create(check: () => void) {
+        const id = await createCollection(newTitle, newSlug, newDescription);
+        check();
+        newTitle = '';
+        newSlug = '';
+        newDescription = '';
+        await reload(check, id);
+        message = 'Collection created. Invite contributors when you are ready.';
+    }
+    async function join(check: () => void) {
+        if (!pendingToken) return;
+        const id = await joinCollection(pendingToken);
+        check();
+        clearInvitation();
+        pendingToken = null;
+        invitation = null;
+        await reload(check, id);
+        message = 'You have joined the collection.';
+    }
+    async function submit(check: () => void) {
+        if (!active || !selectedFile) return;
+        const latest = await cloudGateway.file(selectedFile);
+        check();
+        await submitTrack(active.id, latest);
+        check();
+        await details(check);
+        message =
+            'Saved snapshot submitted. It becomes visible in the public collection after the owner approves it and publishes the collection.';
+    }
+    async function saveEntry(check: () => void, entry: CollectionEntry) {
+        if (!Number.isInteger(entry.position) || entry.position < 0 || entry.position > 2147483647)
+            throw Error('Display order must be a non-negative whole number.');
+        await updateEntry(entry.id, { caption: entry.caption, position: entry.position });
+        check();
+        await details(check);
+        message = 'Entry details saved.';
+    }
+    async function download(check: () => void, entry: CollectionEntry) {
+        const { data, error: failure } = await requireCloudClient()
+            .storage.from('gpx-files')
+            .download(entry.object_path);
+        if (failure) throw failure;
+        check();
+        if (!data) throw Error('The saved snapshot could not be downloaded.');
+        const url = URL.createObjectURL(data);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${entry.title.replace(/[\\/:*?"<>|]/g, '-') || 'track'}.gpx`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    async function copy(value: string) {
+        await navigator.clipboard.writeText(value);
+        message = 'Copied.';
+    }
+    function escape(value: string) {
+        return value.replace(
+            /[&<>"']/g,
+            (character) =>
+                ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+                    character
+                ]!
+        );
+    }
+    let embedUrl = $derived(
+        active
+            ? `${locationOrigin()}${resolve('/embed')}?collection=${encodeURIComponent(active.slug)}`
+            : ''
+    );
+    function locationOrigin() {
+        return typeof location === 'undefined' ? 'https://gpxstudio.enchart.me' : location.origin;
+    }
+    let embedCode = $derived(
+        active
+            ? `<iframe src="${escape(embedUrl)}" title="${escape(active.title)}" width="100%" height="650" loading="lazy" style="border:0"></iframe>`
+            : ''
+    );
+</script>
+
+<section class="grid gap-4" aria-label="Collections">
+    <div class="flex items-center justify-between gap-2">
+        <h3 class="font-semibold">Collections</h3>
+        <Button variant="outline" disabled={busy} onclick={() => run((check) => reload(check))}
+            >Refresh collections</Button
+        >
+    </div>
+    {#if pendingToken}
+        <div class="grid gap-2 rounded-md border p-3">
+            {#if invitation}
+                <p>Join <strong>{invitation.title}</strong> as a {invitation.role}?</p>
+                <p class="text-xs text-muted-foreground">
+                    Your profile name will be visible to the collection owner. Joining does not
+                    share your private track library.
+                </p>
+                <Button disabled={busy} onclick={() => run(join)}>Join collection</Button>
+            {:else}<p>This invitation is unavailable, expired, or revoked.</p>{/if}
+            <Button
+                variant="outline"
+                disabled={busy}
+                onclick={() => {
+                    clearInvitation();
+                    pendingToken = null;
+                    invitation = null;
+                }}>Dismiss invitation</Button
+            >
+        </div>
+    {/if}
+    <details class="rounded-md border p-3">
+        <summary class="cursor-pointer font-medium">Create a collection</summary>
+        <form
+            class="mt-3 grid gap-2"
+            onsubmit={(event) => {
+                event.preventDefault();
+                void run(create);
+            }}
+        >
+            <Label for="collection-new-title">Title</Label><Input
+                id="collection-new-title"
+                bind:value={newTitle}
+                required
+                maxlength={160}
+                disabled={busy}
+            />
+            <Label for="collection-new-slug">URL slug</Label><Input
+                id="collection-new-slug"
+                bind:value={newSlug}
+                required
+                maxlength={100}
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                placeholder="class-fall-2026"
+                disabled={busy}
+            />
+            <Label for="collection-new-description">Description</Label><textarea
+                id="collection-new-description"
+                class="rounded-md border bg-background p-2"
+                bind:value={newDescription}
+                maxlength={5000}
+                disabled={busy}
+            ></textarea>
+            <Button type="submit" disabled={busy}>Create collection</Button>
+        </form>
+    </details>
+    {#if collections.length}
+        <Label for="collection-select">Your collections</Label>
+        <select
+            id="collection-select"
+            class="rounded-md border bg-background p-2"
+            bind:value={selectedId}
+            disabled={busy}
+            onchange={() => run(details)}
+        >
+            {#each collections as collection (collection.id)}<option value={collection.id}
+                    >{collection.title} ({collection.my_role})</option
+                >{/each}
+        </select>
+    {:else}<p>You have no collections yet. Create one or follow an invitation link.</p>{/if}
+    {#if active}
+        <div class="grid gap-2 rounded-md border p-3">
+            <h4 class="font-semibold">{active.title}</h4>
+            <p class="text-xs text-muted-foreground">
+                {active.published_at
+                    ? new Date(active.published_at).getTime() > Date.now()
+                        ? 'Scheduled publication'
+                        : 'Published'
+                    : 'Draft'} · {active.submissions_open
+                    ? 'Submissions open'
+                    : 'Submissions closed'}
+            </p>
+            {#if owned}
+                <form
+                    class="grid gap-2"
+                    onsubmit={(event) => {
+                        event.preventDefault();
+                        void run(async (check) => {
+                            await updateCollection(active!.id, {
+                                title: title.trim(),
+                                description,
+                                submissions_open: submissionsOpen,
+                            });
+                            check();
+                            await reload(check);
+                            message = 'Collection settings saved.';
+                        });
+                    }}
+                >
+                    <Label for="collection-title">Title</Label><Input
+                        id="collection-title"
+                        bind:value={title}
+                        required
+                        maxlength={160}
+                        disabled={busy}
+                    />
+                    <Label for="collection-description">Description</Label><textarea
+                        id="collection-description"
+                        class="rounded-md border bg-background p-2"
+                        bind:value={description}
+                        maxlength={5000}
+                        disabled={busy}
+                    ></textarea>
+                    <label class="flex items-center gap-2"
+                        ><input
+                            type="checkbox"
+                            bind:checked={submissionsOpen}
+                            disabled={busy}
+                        />Accept contributor submissions</label
+                    >
+                    <Button type="submit" variant="outline" disabled={busy}
+                        >Save collection settings</Button
+                    >
+                </form>
+                <p class="text-xs text-muted-foreground">
+                    Publishing makes approved snapshots available without signing in. Pending
+                    entries and later personal edits stay private.
+                </p>
+                <Button
+                    disabled={busy}
+                    onclick={() =>
+                        run(async (check) => {
+                            await updateCollection(active!.id, {
+                                published_at: active!.published_at
+                                    ? null
+                                    : new Date().toISOString(),
+                            });
+                            check();
+                            await reload(check);
+                        })}
+                    >{active.published_at
+                        ? 'Unpublish collection'
+                        : 'Publish approved tracks'}</Button
+                >
+                <Label for="collection-embed-code">Read-only embed code</Label><textarea
+                    id="collection-embed-code"
+                    class="rounded-md border bg-background p-2 text-xs"
+                    readonly
+                    value={embedCode}
+                    rows={3}
+                ></textarea>
+                <div class="flex flex-wrap gap-2">
+                    <Button
+                        variant="outline"
+                        disabled={busy}
+                        onclick={() => run(() => copy(embedCode))}>Copy embed code</Button
+                    ><Button
+                        variant="outline"
+                        href={embedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer">Open published viewer</Button
+                    >
+                </div>
+            {:else}<p class="text-sm">{active.description}</p>{/if}
+        </div>
+        {#if canSubmit}
+            <form
+                class="grid gap-2 rounded-md border p-3"
+                onsubmit={(event) => {
+                    event.preventDefault();
+                    void run(submit);
+                }}
+            >
+                <Label for="collection-track">Add a track from your cloud library</Label>
+                <select
+                    id="collection-track"
+                    class="rounded-md border bg-background p-2"
+                    bind:value={selectedFile}
+                    disabled={busy}
+                >
+                    <option value="" disabled>Choose a saved track</option>
+                    {#each files as file (file.id)}<option value={file.id}>{file.title}</option
+                        >{/each}
+                </select>
+                <p class="text-xs text-muted-foreground">
+                    Submits the latest saved snapshot. Save local edits to cloud first. Editing the
+                    personal file later does not change this submission.
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={busy || !selectedFile}
+                        >Submit saved track</Button
+                    >
+                    <Button
+                        variant="outline"
+                        disabled={busy}
+                        onclick={() => run((check) => loadLibrary(check))}>Refresh tracks</Button
+                    >
+                    {#if moreFiles}<Button
+                            variant="outline"
+                            disabled={busy}
+                            onclick={() => run((check) => loadLibrary(check, true))}
+                            >More tracks</Button
+                        >{/if}
+                </div>
+            </form>
+        {/if}
+        <h4 class="font-semibold">Submitted tracks</h4>
+        <ul class="grid gap-3">
+            {#each entries as entry (entry.id)}
+                <li class="grid gap-2 rounded-md border p-3">
+                    <div class="flex flex-wrap justify-between gap-2">
+                        <strong>{entry.title}</strong><span>{entry.approval_status}</span>
+                    </div>
+                    {#if owned}<p class="text-xs text-muted-foreground">
+                            Submitted by {entry.added_by === $cloudUser?.id
+                                ? 'you'
+                                : members.find((member) => member.user_id === entry.added_by)
+                                      ?.display_name ||
+                                  `former member ${entry.added_by.slice(0, 8)}`}
+                        </p>{/if}
+                    {#if owned}
+                        <form
+                            class="grid gap-2"
+                            onsubmit={(event) => {
+                                event.preventDefault();
+                                void run((check) => saveEntry(check, entry));
+                            }}
+                        >
+                            <Label for={`caption-${entry.id}`}>Caption</Label><Input
+                                id={`caption-${entry.id}`}
+                                bind:value={entry.caption}
+                                maxlength={2000}
+                                disabled={busy}
+                            />
+                            <Label for={`position-${entry.id}`}>Display order (lower first)</Label
+                            ><Input
+                                id={`position-${entry.id}`}
+                                type="number"
+                                bind:value={entry.position}
+                                min={0}
+                                max={2147483647}
+                                step={1}
+                                required
+                                disabled={busy}
+                            />
+                            <Button variant="outline" type="submit" disabled={busy}
+                                >Save entry details</Button
+                            >
+                        </form>
+                    {:else if entry.caption}<p>{entry.caption}</p>{/if}
+                    <div class="flex flex-wrap gap-2">
+                        <Button
+                            variant="outline"
+                            disabled={busy}
+                            onclick={() => run((check) => download(check, entry))}
+                            >Download GPX</Button
+                        >
+                        {#if owned}<Button
+                                disabled={busy}
+                                onclick={() =>
+                                    run(async (check) => {
+                                        await updateEntry(entry.id, {
+                                            approval_status:
+                                                entry.approval_status === 'approved'
+                                                    ? 'pending'
+                                                    : 'approved',
+                                        });
+                                        check();
+                                        await details(check);
+                                    })}
+                                >{entry.approval_status === 'approved'
+                                    ? 'Return to pending'
+                                    : 'Approve snapshot'}</Button
+                            >{/if}
+                        {#if owned || entry.added_by === $cloudUser?.id}<Button
+                                variant="outline"
+                                disabled={busy}
+                                onclick={() =>
+                                    run(async (check) => {
+                                        await withdrawEntry(entry.id);
+                                        check();
+                                        await details(check);
+                                        message =
+                                            'Submission removed. The personal cloud file is unchanged.';
+                                    })}
+                                >{owned ? 'Remove submission' : 'Withdraw submission'}</Button
+                            >{/if}
+                    </div>
+                </li>
+            {:else}<li>No submissions are visible yet.</li>{/each}
+        </ul>
+        {#if owned}
+            <details class="rounded-md border p-3">
+                <summary class="cursor-pointer font-medium">Contributors and invitations</summary>
+                <form
+                    class="mt-3 grid gap-2"
+                    onsubmit={(event) => {
+                        event.preventDefault();
+                        void run(async (check) => {
+                            const result = await createInvite(
+                                active!.id,
+                                inviteRole,
+                                inviteDays * 24
+                            );
+                            check();
+                            const value = new URL(resolve('/app'), location.origin);
+                            value.searchParams.set('join', result.token);
+                            const latest = await collectionInvites(active!.id);
+                            check();
+                            inviteUrl = value.href;
+                            invites = latest;
+                        });
+                    }}
+                >
+                    <Label for="invite-role">Invitation role</Label><select
+                        id="invite-role"
+                        class="rounded-md border bg-background p-2"
+                        bind:value={inviteRole}
+                        disabled={busy}
+                        ><option value="contributor">Contributor: submit tracks</option><option
+                            value="viewer">Viewer: view approved tracks</option
+                        ></select
+                    >
+                    <Label for="invite-days">Valid for (days)</Label><Input
+                        id="invite-days"
+                        type="number"
+                        bind:value={inviteDays}
+                        min={1}
+                        max={30}
+                        step={1}
+                        required
+                        disabled={busy}
+                    />
+                    <Button type="submit" disabled={busy}>Create join link</Button>
+                </form>
+                {#if inviteUrl}<div class="mt-3 grid gap-2">
+                        <Label for="invite-url">New join link (copy it now)</Label><Input
+                            id="invite-url"
+                            readonly
+                            value={inviteUrl}
+                        /><Button
+                            variant="outline"
+                            disabled={busy}
+                            onclick={() => run(() => copy(inviteUrl))}>Copy join link</Button
+                        >
+                    </div>{/if}
+                <p class="my-3 text-xs text-muted-foreground">
+                    Anyone with a valid link can join its role. Revoking a link stops new joins;
+                    existing members remain. Remove a member below to stop their submissions, and
+                    remove their entries separately if needed.
+                </p>
+                <ul class="grid gap-2">
+                    {#each invites as invite (invite.id)}<li
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <span
+                                >{invite.role} · {invite.revoked_at
+                                    ? 'Revoked'
+                                    : new Date(invite.expires_at).getTime() <= Date.now()
+                                      ? 'Expired'
+                                      : `Expires ${new Date(invite.expires_at).toLocaleDateString()}`}
+                                · {invite.use_count} joins</span
+                            >{#if !invite.revoked_at}<Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onclick={() =>
+                                        run(async (check) => {
+                                            await revokeInvite(invite.id);
+                                            check();
+                                            inviteUrl = '';
+                                            await details(check);
+                                        })}>Revoke link</Button
+                                >{/if}
+                        </li>{/each}
+                </ul>
+                <h5 class="mt-4 font-medium">Members</h5>
+                <ul class="mt-2 grid gap-2">
+                    {#each members as member (member.user_id)}<li
+                            class="flex flex-wrap items-center gap-2"
+                        >
+                            <span class="grow">{member.display_name}</span><select
+                                aria-label={`Role for ${member.display_name}`}
+                                class="rounded-md border bg-background p-2"
+                                value={member.role}
+                                disabled={busy}
+                                onchange={(event) => {
+                                    const role = event.currentTarget.value;
+                                    void run(async (check) => {
+                                        await setMember(active!.id, member.user_id, role);
+                                        check();
+                                        await details(check);
+                                    });
+                                }}
+                                ><option value="contributor">Contributor</option><option
+                                    value="viewer">Viewer</option
+                                ></select
+                            ><Button
+                                variant="outline"
+                                disabled={busy}
+                                onclick={() =>
+                                    run(async (check) => {
+                                        await setMember(active!.id, member.user_id, null);
+                                        check();
+                                        await details(check);
+                                    })}>Remove member</Button
+                            >
+                        </li>{:else}<li>No members have joined yet.</li>{/each}
+                </ul>
+            </details>
+        {/if}
+    {/if}
+    {#if error}<p role="alert" class="text-destructive break-words">{error}</p>{/if}
+    {#if message}<p role="status">{message}</p>{/if}
+</section>

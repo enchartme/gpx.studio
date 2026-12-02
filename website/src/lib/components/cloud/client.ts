@@ -12,7 +12,9 @@ import {
 } from './core';
 
 export const cloudUser = writable<User | null>(null);
-export const cloudPanel = writable<'account' | 'save' | 'open' | undefined>(undefined);
+export const cloudPanel = writable<'account' | 'save' | 'open' | 'collections' | undefined>(
+    undefined
+);
 export const cloudConfigured = Boolean(
     config.PUBLIC_SUPABASE_URL && config.PUBLIC_SUPABASE_ANON_KEY
 );

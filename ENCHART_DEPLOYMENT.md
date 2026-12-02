@@ -7,11 +7,11 @@ This fork runs as a full-page editor at `https://gpxstudio.enchart.me/app`. A Cl
 - **Cloud** in the top menu: sign in with an existing Enchart email/password account or an enabled OAuth provider.
 - **File → Save to cloud…**: save a snapshot of one whole local GPX document to the private library. Subsequent saves of that local document create a new revision of the same cloud file.
 - **File → Open from cloud…**: browse your saved tracks and import one as a new local copy. Existing drafts are never replaced.
-- Conflicting revisions are rejected; sign-out keeps local drafts. No automatic uploads or collection publication.
+- Conflicting revisions are rejected; sign-out keeps local drafts. No automatic uploads or automatic collection publication.
 
 Local drafts live in the editor's existing browser storage. A separate localStorage record remembers only the local document's cloud file/revision/account IDs, scoped to the Supabase project. Clearing browser data removes drafts and these links; it does not delete cloud files. Export important unsaved drafts before clearing browser data or switching browsers/domains. After clearing a link, reopen the cloud file before editing it to continue the same cloud history.
 
-The editor and `enchart.me` use the same Supabase project/accounts, but each origin has its own browser session. Signing in to the website does not automatically sign in to this subdomain. No tokens are passed between sites in URLs. This release adds save/open only; collection management, publication and Astro/Keystatic collection embeds are a later step.
+The editor and `enchart.me` use the same Supabase project/accounts, but each origin has its own browser session. Signing in to the website does not automatically sign in to this subdomain. No tokens are passed between sites in URLs. Collection management, invitations and published read-only viewers are described in [COLLECTIONS.md](COLLECTIONS.md). A dedicated Astro/Keystatic collection block remains a separate website change.
 
 ## Supabase prerequisites
 
@@ -26,7 +26,7 @@ The shared migration is in `encharted-access-gateway/supabase/migrations/2026120
    - An exact `https://gpxstudio.<your-workers-subdomain>.workers.dev/app` URL if you intend to sign in on the initial Workers hostname. Add preview hostnames individually only when needed.
 5. Keep the existing Enchart Site URL. Enable only the providers listed in `PUBLIC_SUPABASE_AUTH_PROVIDERS`; their provider-side callback remains Supabase's `/auth/v1/callback`, not the editor URL.
 
-Only the **public anon/publishable key** belongs in the editor. Do not use a service-role key. Browser access is controlled by Supabase RLS. This release requires no Supabase server secret in Cloudflare.
+Only the **public anon/publishable key** belongs in the editor. Do not use a service-role key. Browser access is controlled by Supabase RLS. Private save/open and collection management use the public client and RLS. The published collection API additionally needs the runtime `SUPABASE_URL` and `SUPABASE_SECRET_KEY` settings documented in [COLLECTIONS.md](COLLECTIONS.md).
 
 ## Publish with Cloudflare Workers Builds
 
@@ -40,13 +40,14 @@ In **Workers & Pages → Create application → Import a repository**, select `e
 
 | Setting | Value |
 | --- | --- |
-| Project type | Worker with Static Assets |
 | Worker name | `gpxstudio` (must match `wrangler.toml`) |
 | Production branch | `main` |
 | Root directory | Repository root (`/`); do not select `website` |
 | Build command | `npm run build` |
 | Deploy command | `npm run deploy` |
 | Preview command, if enabled | `npx wrangler preview` |
+
+`Worker with Static Assets` describes the repository configuration, not a separate dashboard project-type selector. Import the repository as an application; `wrangler.toml` declares its Worker entry point and assets.
 
 Do not add another build command under Wrangler's `[build]` configuration: that would build a second time during deploy. The `[assets]` configuration already points at `website/build`; no Pages output-directory field is needed. Keep this as a static Svelte build; do not let an automatic framework setup replace the adapter or Wrangler configuration.
 
@@ -132,6 +133,6 @@ A live authenticated save/open must still be checked in your project; automated 
 - **Mapterhorn:** Elevation/terrain tiles at `tiles.mapterhorn.com`.
 - Other upstream editor features can call their original services: BRouter for water/rail routing, configured alternative maps, geocoding, street imagery, fonts and documentation/search services. Choosing a custom Mapbox background does not replace these.
 
-For public collection embeds, add a small backend endpoint that resolves only published/approved, pinned collection revisions and returns short-lived signed file URLs. The migration's service-only resolver supports that future endpoint. Its service-role key must stay in the backend. The Astro component can then use a read-only viewer or MapLibre. This release does not expose private bucket paths publicly or implement the collection endpoint.
+Public collection embeds are implemented by the Worker and `/embed?collection=slug` viewer. See [COLLECTIONS.md](COLLECTIONS.md) for the additional migration, runtime secrets, invitation workflow and iframe code. The Astro repository is unchanged.
 
 References: [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), [build image and dependency installation](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/), [Static Assets routing](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/), [Workers Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), [Supabase redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls).

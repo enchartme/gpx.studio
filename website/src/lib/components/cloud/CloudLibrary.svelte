@@ -1,4 +1,6 @@
 <script lang="ts">
+    import CollectionsPanel from './CollectionsPanel.svelte';
+    import { captureInvitation } from './collections';
     import { onMount } from 'svelte';
     import { get } from 'svelte/store';
     import { resolve } from '$app/paths';
@@ -33,6 +35,8 @@
 
     const { files, selection } = engine;
     let links: CloudLinks;
+    let pendingToken = $state<string | null>(null);
+    let suggestedFile = $state<CloudFile | null>(null);
     let ready = $state(false);
     let busy = $state(false);
     let error = $state('');
@@ -56,7 +60,9 @@
             /* Memory-only links remain available. */
         }
         links = new CloudLinks(cloudProject, storage);
-        if (new URL(location.href).searchParams.has('code')) cloudPanel.set('account');
+        pendingToken = captureInvitation();
+        if (pendingToken) cloudPanel.set('collections');
+        else if (new URL(location.href).searchParams.has('code')) cloudPanel.set('account');
         initializeCloud()
             .then(() => {
                 ready = true;
@@ -103,6 +109,7 @@
         const panelChanged = panel !== previousPanel;
         if (ownerChanged) {
             previousOwner = owner;
+            suggestedFile = null;
             libraryOwner = undefined;
             ++request;
             savedFiles = [];
@@ -167,7 +174,7 @@
         if (!open && !busy) cloudPanel.set(undefined);
     }}
 >
-    <Dialog.Content class="sm:max-w-xl max-h-[85dvh] overflow-y-auto" showCloseButton={!busy}>
+    <Dialog.Content class="sm:max-w-3xl max-h-[85dvh] overflow-y-auto" showCloseButton={!busy}>
         <Dialog.Header>
             <Dialog.Title>Enchart cloud files</Dialog.Title>
             <Dialog.Description
@@ -180,6 +187,7 @@
         {:else if !ready && !error}
             <p role="status">Checking your account…</p>
         {:else if !$cloudUser}
+            {#if pendingToken}<p>Sign in to review and accept your collection invitation.</p>{/if}
             <form
                 class="grid gap-3"
                 onsubmit={(event) => {
@@ -247,8 +255,22 @@
                     disabled={busy}
                     onclick={() => cloudPanel.set('open')}>Open saved tracks</Button
                 >
+                <Button
+                    variant={$cloudPanel === 'collections' ? 'default' : 'outline'}
+                    disabled={busy}
+                    onclick={() => {
+                        suggestedFile = null;
+                        cloudPanel.set('collections');
+                    }}>Collections</Button
+                >
             </div>
-            {#if $cloudPanel === 'save'}
+            {#if $cloudPanel === 'collections'}
+                {#key $cloudUser.id}<CollectionsPanel
+                        bind:busy
+                        bind:pendingToken
+                        {suggestedFile}
+                    />{/key}
+            {:else if $cloudPanel === 'save'}
                 <form
                     class="grid gap-3"
                     onsubmit={(event) => {
@@ -304,6 +326,14 @@
                                 variant="outline"
                                 disabled={busy}
                                 onclick={() => run(() => open(file.id))}>Open</Button
+                            >
+                            <Button
+                                variant="outline"
+                                disabled={busy}
+                                onclick={() => {
+                                    suggestedFile = file;
+                                    cloudPanel.set('collections');
+                                }}>Add to collection…</Button
                             >
                         </li>
                     {:else}<li>No saved tracks loaded. Refresh to check your library.</li>{/each}

@@ -57,3 +57,12 @@ it('delegates non-API requests to the versioned static asset binding', async () 
         response
     );
 });
+
+it('routes public collection requests to the configured collection backend', async () => {
+    const response = await worker.fetch(
+        new Request('https://gpxstudio.enchart.me/api/collections/class-fall-2026'),
+        noAssets
+    );
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).message, /not configured/);
+});

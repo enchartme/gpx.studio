@@ -13,6 +13,8 @@ This repository contains the source code of the website.
 
 See [Enchart deployment and cloud files](ENCHART_DEPLOYMENT.md) for local setup, Supabase save/open and Cloudflare Workers Builds publication.
 
+See [Collections and read-only embeds](COLLECTIONS.md) for invitations, submissions, publication and the additional database/runtime setup.
+
 ## Contributing
 
 Please create an issue if you find a bug or have a feature request.
