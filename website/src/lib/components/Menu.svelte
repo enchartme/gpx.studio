@@ -83,6 +83,8 @@
     import { selectedFileIds, selectionSize } from '$lib/engine/selection-helpers';
     import { boundsManager } from '$lib/state/bounds';
     import { onMount } from 'svelte';
+    import CloudLibrary from '$lib/components/cloud/CloudLibrary.svelte';
+    import { cloudPanel } from '$lib/components/cloud/client';
 
     const {
         distanceUnits,
@@ -243,6 +245,13 @@
                             <Shortcut key="⌫" ctrl={true} shift={true} />
                         </Menubar.Item>
                     {/if}
+                    <Menubar.Separator />
+                    <Menubar.Item onclick={() => cloudPanel.set('save')} disabled={noFiles}>
+                        <Save size="16" />Save to cloud…
+                    </Menubar.Item>
+                    <Menubar.Item onclick={() => cloudPanel.set('open')}>
+                        <FolderOpen size="16" />Open from cloud…
+                    </Menubar.Item>
                     <Menubar.Separator />
                     <Menubar.Item
                         onclick={() => (exportState.current = ExportState.SELECTION)}
@@ -585,6 +594,7 @@
             </Menubar.Menu>
         </Menubar.Root>
         <div class="h-fit flex flex-row items-center">
+            <CloudLibrary />
             <Button
                 variant="ghost"
                 href="./help"
@@ -620,6 +630,7 @@
 
 <svelte:window
     on:keydown={(e) => {
+        if ($cloudPanel !== undefined) return;
         let targetInput =
             e &&
             e.target &&

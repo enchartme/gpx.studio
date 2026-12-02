@@ -78,6 +78,7 @@
         "@mapbox/sphericalmercator": "^2.0.1",
         "@mapbox/tilebelt": "^2.0.2",
         "@maplibre/maplibre-gl-geocoder": "^1.9.4",
+        "@supabase/supabase-js": "2.112.4",
         "chart.js": "^4.5.1",
         "chartjs-plugin-zoom": "^2.2.0",
         "file-saver": "^2.0.5",
