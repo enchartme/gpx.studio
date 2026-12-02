@@ -31,8 +31,9 @@
         type PublishedTrack,
     } from './collection-viewer';
     import { allowedEmbeddingBasemaps } from './embedding';
+    import { defaultBasemap } from '$lib/data/layers';
 
-    let { slug, basemap }: { slug: string; basemap?: string } = $props();
+    let { slug }: { slug: string } = $props();
     const { statistics } = engine;
     const additionalDatasets = writable<string[]>([]);
     const elevationFill = writable<'slope' | 'surface' | 'highway' | undefined>(undefined);
@@ -59,8 +60,6 @@
         viewerActive = true;
         // No auth initialization, editor storage or file-list editing controls in this view.
         settings.initialize();
-        if (basemap && allowedEmbeddingBasemaps.includes(basemap))
-            settings.currentBasemap.set(basemap);
         void refresh();
     });
     onDestroy(() => {
@@ -89,6 +88,10 @@
             if (!mounted) return;
             collection = result;
             embedConfig = parseCollectionEmbedConfig(result.embed_config);
+            const basemap = embedConfig.basemap;
+            settings.currentBasemap.set(
+                basemap && allowedEmbeddingBasemaps.includes(basemap) ? basemap : defaultBasemap
+            );
             collectionTrackStyle.set(embedConfig.track_style);
             const loaded = await importPublishedCollection(
                 result,

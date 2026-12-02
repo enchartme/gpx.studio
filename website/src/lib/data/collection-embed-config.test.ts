@@ -55,3 +55,11 @@ it('rejects malformed types, unrecognized fields, non-pixel widths and unsafe co
     ])
         assert.throws(() => parseCollectionEmbedConfig(value), /Invalid/);
 });
+
+it('accepts a collection-owned basemap and legacy settings without one', () => {
+    const config = { ...defaultCollectionEmbedConfig(), basemap: 'mapboxCustom' };
+    assert.deepEqual(parseCollectionEmbedConfig(config), config);
+    assert.deepEqual(parseCollectionEmbedConfig({ ...config, basemap: '' }).basemap, '');
+    for (const basemap of [null, 2, 'https://example.com/style.json', 'x'.repeat(65)])
+        assert.throws(() => parseCollectionEmbedConfig({ ...config, basemap }), /Invalid/);
+});

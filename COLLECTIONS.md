@@ -8,9 +8,10 @@ is unchanged; this release supplies the viewer URL and copyable iframe code.
 1. Apply `encharted-access-gateway/supabase/migrations/20261202000000_gpxstudio_collections.sql`
    once, after the existing `20261201000000_gpxstudio.sql` migration. Then apply
    `encharted-access-gateway/supabase/migrations/20261202010000_gpxstudio_embed_config.sql`
-   for owner-controlled appearance. Apply only migrations missing from your project. Do not rerun
+   for owner-controlled appearance. Then apply `20261202020000_gpxstudio_collection_basemap.sql`
+   to enable collection-owned basemaps. Apply only migrations missing from your project. Do not rerun
    the original migration. The shared repository's `supabase/GPXSTUDIO.md` documents
-   all three migrations and their disposable-database tests. The build does not apply SQL.
+   the migrations and their disposable-database tests. The build does not apply SQL.
 2. Add **runtime** configuration to the GPX Cloudflare Worker:
 
    | Runtime setting | Type | Value |
@@ -120,10 +121,8 @@ Membership never grants access to another person's private cloud library.
 https://gpxstudio.enchart.me/embed?collection=class-fall-2026
 ```
 
-Optional viewer parameter: `basemap=mapboxCustom` selects the configured Mapbox
-background explicitly. Header, selector, elevation and track presentation come
-from the owner-saved configuration; the old `elevation` query parameter no longer
-overrides a collection viewer.
+Basemap, header, selector, elevation and track presentation come from the owner-saved
+configuration. URL parameters cannot override collection appearance.
 Otherwise the configured editor basemap default is used. When enabled by the owner, the viewer supports
 track selection, statistics, elevation profiles, refresh and **Open copies in
 editor** in a separate full-page app. There are no editing controls, login
@@ -174,3 +173,8 @@ verified creation, inviting, contributor submission, owner review, approval,
 publication, read-only rendering, unpublishing, and opening persistent editor
 copies without duplicate imports. Those tests do not alter the hosted Supabase
 project or replace the final production smoke test after applying the migration.
+
+The basemap migration adds an optional `basemap` key to `embed_config`. Existing
+configuration stays valid; missing/empty values use the Studio default. Owners
+choose a supported basemap in **Embedded view → Background map**. Unknown map IDs
+fall back to the Studio default; arbitrary style URLs are not accepted.

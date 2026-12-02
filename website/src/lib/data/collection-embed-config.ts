@@ -6,6 +6,7 @@ export type CollectionTrackStyle = {
     opacity: number;
 };
 export type CollectionEmbedConfig = {
+    basemap?: string;
     view: { header: boolean; track_selector: boolean; elevation: boolean };
     track_style: CollectionTrackStyle;
 };
@@ -39,7 +40,15 @@ export function parseCollectionEmbedConfig(value: unknown): CollectionEmbedConfi
     if (value === undefined) return defaultCollectionEmbedConfig();
     if (
         !object(value) ||
-        !keys(value, ['view', 'track_style']) ||
+        !keys(
+            value,
+            value.basemap === undefined
+                ? ['view', 'track_style']
+                : ['view', 'track_style', 'basemap']
+        ) ||
+        (value.basemap !== undefined &&
+            (typeof value.basemap !== 'string' ||
+                !/^([a-zA-Z][a-zA-Z0-9]{0,63})?$/.test(value.basemap))) ||
         !object(value.view) ||
         !object(value.track_style)
     )
@@ -64,7 +73,11 @@ export function parseCollectionEmbedConfig(value: unknown): CollectionEmbedConfi
         style.opacity > 1
     )
         throw Error('Invalid collection embed configuration.');
-    return { view: { ...view }, track_style: { ...style } } as CollectionEmbedConfig;
+    return {
+        ...(value.basemap === undefined ? {} : { basemap: value.basemap }),
+        view: { ...view },
+        track_style: { ...style },
+    } as CollectionEmbedConfig;
 }
 export function colorPickerValue(color: string): string {
     if (!/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) return '#ffffff';

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { allowedEmbeddingBasemaps } from '$lib/components/embedding/embedding';
     import {
         defaultCollectionEmbedConfig,
         parseCollectionEmbedConfig,
@@ -69,6 +70,7 @@
     let submissionsOpen = $state(true);
     let embedConfig = $state(defaultCollectionEmbedConfig());
     let embedThickness = $state(2);
+    let collectionBasemap = $state('');
     let inviteRole = $state('contributor');
     let inviteDays = $state(7);
     let inviteUrl = $state('');
@@ -130,6 +132,7 @@
         submissionsOpen = collection.submissions_open;
         embedConfig = parseCollectionEmbedConfig(collection.embed_config);
         embedThickness = Number.parseFloat(embedConfig.track_style.thickness);
+        collectionBasemap = embedConfig.basemap ?? '';
         const [newEntries, newMembers, newInvites] = await Promise.all([
             collectionEntries(collection.id),
             collection.my_role === 'owner' ? collectionMembers(collection.id) : Promise.resolve([]),
@@ -339,6 +342,7 @@
                                 submissions_open: submissionsOpen,
                                 embed_config: parseCollectionEmbedConfig({
                                     ...embedConfig,
+                                    basemap: collectionBasemap,
                                     track_style: {
                                         ...embedConfig.track_style,
                                         thickness: `${embedThickness}px`,
@@ -378,6 +382,21 @@
                             These settings apply to the published collection viewer. The original
                             GPX files keep their own styles.
                         </p>
+                        <label for="collection-basemap">Background map</label>
+                        <select
+                            id="collection-basemap"
+                            class="rounded-md border bg-background p-2"
+                            bind:value={collectionBasemap}
+                            disabled={busy}
+                        >
+                            <option value="">Studio default</option>
+                            {#each allowedEmbeddingBasemaps as basemap (basemap)}<option
+                                    value={basemap}
+                                    >{basemap === 'mapboxCustom'
+                                        ? 'Encharted Mapbox style'
+                                        : basemap}</option
+                                >{/each}
+                        </select>
                         <label class="flex items-center gap-2"
                             ><input
                                 type="checkbox"
