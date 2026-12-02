@@ -1,4 +1,9 @@
 <script lang="ts">
+    import {
+        defaultCollectionEmbedConfig,
+        parseCollectionEmbedConfig,
+        colorPickerValue,
+    } from '$lib/data/collection-embed-config';
     import { onMount, onDestroy } from 'svelte';
     import { resolve } from '$app/paths';
     import { Button } from '$lib/components/ui/button';
@@ -62,6 +67,8 @@
     let title = $state('');
     let description = $state('');
     let submissionsOpen = $state(true);
+    let embedConfig = $state(defaultCollectionEmbedConfig());
+    let embedThickness = $state(2);
     let inviteRole = $state('contributor');
     let inviteDays = $state(7);
     let inviteUrl = $state('');
@@ -121,6 +128,8 @@
         title = collection.title;
         description = collection.description;
         submissionsOpen = collection.submissions_open;
+        embedConfig = parseCollectionEmbedConfig(collection.embed_config);
+        embedThickness = Number.parseFloat(embedConfig.track_style.thickness);
         const [newEntries, newMembers, newInvites] = await Promise.all([
             collectionEntries(collection.id),
             collection.my_role === 'owner' ? collectionMembers(collection.id) : Promise.resolve([]),
@@ -328,6 +337,13 @@
                                 title: title.trim(),
                                 description,
                                 submissions_open: submissionsOpen,
+                                embed_config: parseCollectionEmbedConfig({
+                                    ...embedConfig,
+                                    track_style: {
+                                        ...embedConfig.track_style,
+                                        thickness: `${embedThickness}px`,
+                                    },
+                                }),
                             });
                             check();
                             await reload(check);
@@ -356,6 +372,101 @@
                             disabled={busy}
                         />Accept contributor submissions</label
                     >
+                    <fieldset class="grid gap-3 rounded-md border p-3">
+                        <legend class="px-1 font-medium">Embedded view</legend>
+                        <p class="text-xs text-muted-foreground">
+                            These settings apply to the published collection viewer. The original
+                            GPX files keep their own styles.
+                        </p>
+                        <label class="flex items-center gap-2"
+                            ><input
+                                type="checkbox"
+                                bind:checked={embedConfig.view.header}
+                                disabled={busy}
+                            />Show collection header</label
+                        >
+                        <label class="flex items-center gap-2"
+                            ><input
+                                type="checkbox"
+                                bind:checked={embedConfig.view.track_selector}
+                                disabled={busy}
+                            />Show track selector</label
+                        >
+                        <label class="flex items-center gap-2"
+                            ><input
+                                type="checkbox"
+                                bind:checked={embedConfig.view.elevation}
+                                disabled={busy}
+                            />Show elevation and statistics</label
+                        >
+                        <p class="font-medium">Shared track style</p>
+                        <label class="flex items-center gap-2"
+                            ><input
+                                type="checkbox"
+                                bind:checked={embedConfig.track_style.start_mark}
+                                disabled={busy}
+                            />Show track start markers</label
+                        >
+                        <label class="flex items-center gap-2"
+                            ><input
+                                type="checkbox"
+                                bind:checked={embedConfig.track_style.end_mark}
+                                disabled={busy}
+                            />Show track end markers</label
+                        >
+                        <div class="grid gap-2 sm:grid-cols-3">
+                            <div class="grid gap-1">
+                                <Label for="embed-track-color">Track color</Label>
+                                <div class="flex items-center gap-2">
+                                    <Input
+                                        id="embed-track-color"
+                                        bind:value={embedConfig.track_style.color}
+                                        pattern={'#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?'}
+                                        title="Hex color, e.g. #fff or #ffffff"
+                                        maxlength={7}
+                                        required
+                                        disabled={busy}
+                                        class="min-w-0"
+                                    />
+                                    <input
+                                        aria-label="Pick track color"
+                                        type="color"
+                                        class="h-9 w-10 shrink-0 rounded-md border"
+                                        value={colorPickerValue(embedConfig.track_style.color)}
+                                        oninput={(event) => {
+                                            embedConfig.track_style.color =
+                                                event.currentTarget.value;
+                                        }}
+                                        disabled={busy}
+                                    />
+                                </div>
+                            </div>
+                            <div class="grid gap-1">
+                                <Label for="embed-track-thickness">Thickness (px)</Label><Input
+                                    id="embed-track-thickness"
+                                    type="number"
+                                    min={0.5}
+                                    max={20}
+                                    step="any"
+                                    bind:value={embedThickness}
+                                    required
+                                    disabled={busy}
+                                />
+                            </div>
+                            <div class="grid gap-1">
+                                <Label for="embed-track-opacity">Opacity (0–1)</Label><Input
+                                    id="embed-track-opacity"
+                                    type="number"
+                                    min={0}
+                                    max={1}
+                                    step="any"
+                                    bind:value={embedConfig.track_style.opacity}
+                                    required
+                                    disabled={busy}
+                                />
+                            </div>
+                        </div>
+                    </fieldset>
                     <Button type="submit" variant="outline" disabled={busy}
                         >Save collection settings</Button
                     >

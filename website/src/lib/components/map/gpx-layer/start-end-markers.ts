@@ -1,3 +1,5 @@
+import { collectionTrackStyle, trackEndpoints } from './collection-track-style';
+import { isSegmentHidden } from '$lib/engine/file-visibility';
 import { currentTool, Tool } from '$lib/components/toolbar/tools';
 import type { GeoJSONSource } from 'maplibre-gl';
 import { get } from 'svelte/store';
@@ -40,6 +42,8 @@ export class StartEndMarkers {
         this.unsubscribes.push(hoveredPoint.subscribe(this.updateBinded));
         this.unsubscribes.push(currentTool.subscribe(this.updateBinded));
         this.unsubscribes.push(allHidden.subscribe(this.updateBinded));
+        this.unsubscribes.push(collectionTrackStyle.subscribe(this.updateBinded));
+        this.unsubscribes.push(engine.files.subscribe(this.updateBinded));
     }
 
     update() {
@@ -59,7 +63,35 @@ export class StartEndMarkers {
                 features: [],
             };
 
-            if (stats.length > 0 && tool !== Tool.ROUTING) {
+            const shared = get(collectionTrackStyle);
+            if (shared) {
+                if (shared.start_mark || shared.end_mark)
+                    for (const file of get(engine.files).values()) {
+                        const state = get(file);
+                        const visible = state.segments.features.filter(
+                            ({ properties }) =>
+                                !isSegmentHidden(
+                                    state,
+                                    properties.routeId ?? properties.trackId!,
+                                    properties.segmentId
+                                )
+                        );
+                        for (const endpoints of trackEndpoints(visible)) {
+                            if (shared.start_mark)
+                                data.features.push({
+                                    type: 'Feature',
+                                    geometry: { type: 'Point', coordinates: endpoints.start },
+                                    properties: { icon: 'start-marker' },
+                                });
+                            if (shared.end_mark)
+                                data.features.push({
+                                    type: 'Feature',
+                                    geometry: { type: 'Point', coordinates: endpoints.end },
+                                    properties: { icon: 'end-marker' },
+                                });
+                        }
+                    }
+            } else if (stats.length > 0 && tool !== Tool.ROUTING) {
                 const start = [stats.lng[sliced?.start ?? 0], stats.lat[sliced?.start ?? 0]];
                 const end = [
                     stats.lng[sliced?.end ?? stats.length - 1],

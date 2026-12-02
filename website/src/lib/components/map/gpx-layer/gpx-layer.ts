@@ -1,3 +1,4 @@
+import { collectionTrackStyle, sharedTrackProperties } from './collection-track-style';
 import { get, type Readable } from 'svelte/store';
 import {
     type GeoJSONSource,
@@ -114,6 +115,7 @@ export class GPXLayer {
             })
         );
         this.unsubscribe.push(directionMarkers.subscribe(this.updateBinded));
+        this.unsubscribe.push(collectionTrackStyle.subscribe(this.updateBinded));
     }
 
     fileNode(): FileTreeNode {
@@ -682,6 +684,7 @@ export class GPXLayer {
 
     getGeoJSON(): GeoJSON.FeatureCollection {
         const state = get(this.file);
+        const shared = get(collectionTrackStyle);
         const waypointsSelected = hasSelectionWithin(this.selectionState, {
             type: 'waypoints',
             fileId: this.fileId,
@@ -702,7 +705,10 @@ export class GPXLayer {
                     properties.width = properties.width + 2;
                     properties.opacity = Math.min(1, properties.opacity + 0.1);
                 }
-                return { ...feature, properties };
+                return {
+                    ...feature,
+                    properties: sharedTrackProperties(properties, shared),
+                };
             }),
         };
     }

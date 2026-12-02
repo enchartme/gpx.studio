@@ -1,3 +1,4 @@
+import type { CollectionEmbedConfig } from '$lib/data/collection-embed-config';
 import { get } from 'svelte/store';
 import { cloudUser, requireCloudClient } from './client';
 import { CloudError, type CloudFile } from './core';
@@ -10,6 +11,7 @@ export type Collection = {
     description: string;
     submissions_open: boolean;
     published_at: string | null;
+    embed_config: CollectionEmbedConfig;
     my_role: 'owner' | 'contributor' | 'viewer' | 'former';
 };
 export type CollectionEntry = {
@@ -52,7 +54,7 @@ function fail(error: { message: string; code?: string } | null) {
         throw new CloudError(
             'That slug is already used, or that track is already in this collection.'
         );
-    if (['PGRST202', '42P01', '42883'].includes(error.code ?? ''))
+    if (['PGRST202', 'PGRST204', '42P01', '42703', '42883'].includes(error.code ?? ''))
         throw new CloudError('The collection database update has not been applied yet.');
     throw new CloudError(error.message, error.code);
 }
@@ -139,7 +141,12 @@ export async function createCollection(
 export async function updateCollection(
     id: string,
     values:
-        | { title: string; description: string; submissions_open: boolean }
+        | {
+              title: string;
+              description: string;
+              submissions_open: boolean;
+              embed_config?: CollectionEmbedConfig;
+          }
         | { published_at: string | null }
 ) {
     const { error } = await db()

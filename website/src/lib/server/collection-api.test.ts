@@ -1,3 +1,4 @@
+import { defaultCollectionEmbedConfig } from '../data/collection-embed-config';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { collectionApi, type CollectionEnv } from './collection-api';
@@ -158,4 +159,21 @@ it('does not forward upstream redirects or error bodies containing internal path
         assert.equal(response.headers.get('Location'), null);
         assert.ok(!(await response.text()).includes('private-details'));
     }
+});
+
+it('returns only validated collection presentation and supports pre-migration manifests', async () => {
+    const config = defaultCollectionEmbedConfig();
+    config.view.header = true;
+    config.track_style.color = '#00ff00';
+    const manifest = { slug: 'class-fall-2026', title: 'Class', description: '', tracks: [] };
+    const styled = await collectionApi(request(), env, async () =>
+        Response.json({ ...manifest, embed_config: config })
+    );
+    assert.deepEqual((await styled.json()).embed_config, config);
+    const legacy = await collectionApi(request(), env, async () => Response.json(manifest));
+    assert.deepEqual((await legacy.json()).embed_config, defaultCollectionEmbedConfig());
+    const invalid = await collectionApi(request(), env, async () =>
+        Response.json({ ...manifest, embed_config: { arbitrary: 'value' } })
+    );
+    assert.equal(invalid.status, 502);
 });

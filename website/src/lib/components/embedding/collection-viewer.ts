@@ -1,3 +1,7 @@
+import {
+    parseCollectionEmbedConfig,
+    type CollectionEmbedConfig,
+} from '$lib/data/collection-embed-config';
 import { MAX_GPX_BYTES } from '../cloud/core';
 
 export type PublishedTrack = {
@@ -13,6 +17,7 @@ export type PublishedCollection = {
     title: string;
     description: string;
     tracks: PublishedTrack[];
+    embed_config?: CollectionEmbedConfig;
 };
 export const MAX_COLLECTION_BYTES = 100 * 1024 * 1024;
 export const MAX_COLLECTION_TRACKS = 200;
@@ -72,7 +77,10 @@ export async function publishedCollection(
     }
     if (bytes > MAX_COLLECTION_BYTES)
         throw Error('This viewer supports up to 100 MiB of GPX data per collection.');
-    return data as PublishedCollection;
+    return {
+        ...data,
+        embed_config: parseCollectionEmbedConfig(data.embed_config),
+    } as PublishedCollection;
 }
 export async function importPublishedCollection(
     collection: PublishedCollection,

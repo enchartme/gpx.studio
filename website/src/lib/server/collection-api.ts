@@ -1,3 +1,4 @@
+import { parseCollectionEmbedConfig } from '../data/collection-embed-config';
 export type CollectionEnv = { SUPABASE_URL?: string; SUPABASE_SECRET_KEY?: string };
 type ResolvedFile = {
     bucket_id: string;
@@ -64,6 +65,7 @@ export async function collectionApi(
                 slug: manifest.slug,
                 title: manifest.title,
                 description: manifest.description,
+                embed_config: parseCollectionEmbedConfig(manifest.embed_config),
                 tracks: (manifest.tracks ?? []).map((track: Record<string, unknown>) => ({
                     entry_id: track.entry_id,
                     revision_id: track.revision_id,

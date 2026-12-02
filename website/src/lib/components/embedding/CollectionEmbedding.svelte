@@ -1,5 +1,13 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import {
+        defaultCollectionEmbedConfig,
+        parseCollectionEmbedConfig,
+    } from '$lib/data/collection-embed-config';
+    import { collectionTrackStyle } from '$lib/components/map/gpx-layer/collection-track-style';
+
+    import { onMount, onDestroy, tick } from 'svelte';
+    import { get } from 'svelte/store';
+    import { map } from '$lib/components/map/map';
     import { resolve } from '$app/paths';
     import { Button } from '$lib/components/ui/button';
     import Map from '$lib/components/map/Map.svelte';
@@ -24,16 +32,13 @@
     } from './collection-viewer';
     import { allowedEmbeddingBasemaps } from './embedding';
 
-    let {
-        slug,
-        elevation = true,
-        basemap,
-    }: { slug: string; elevation?: boolean; basemap?: string } = $props();
+    let { slug, basemap }: { slug: string; basemap?: string } = $props();
     const { statistics } = engine;
     const additionalDatasets = writable<string[]>([]);
     const elevationFill = writable<'slope' | 'surface' | 'highway' | undefined>(undefined);
     let collection = $state<PublishedCollection>();
     let tracks = $state<{ id: string; track: PublishedTrack }[]>([]);
+    let embedConfig = $state(defaultCollectionEmbedConfig());
     let selected = $state('all');
     let loading = $state(true);
     let ready = $state(false);
@@ -41,6 +46,7 @@
     let progress = $state('');
     let controller: AbortController | undefined;
     let mounted = false;
+    let waitingForMap: (() => void) | undefined;
     let viewerActive = $state(false);
 
     onMount(() => {
@@ -60,9 +66,13 @@
     onDestroy(() => {
         mounted = false;
         controller?.abort();
+        collectionTrackStyle.set(undefined);
+        waitingForMap?.();
     });
     async function refresh() {
         controller?.abort();
+        waitingForMap?.();
+        waitingForMap = undefined;
         controller = new AbortController();
         const signal = controller.signal;
         loading = true;
@@ -78,6 +88,8 @@
             const result = await publishedCollection(slug, fetch, signal);
             if (!mounted) return;
             collection = result;
+            embedConfig = parseCollectionEmbedConfig(result.embed_config);
+            collectionTrackStyle.set(embedConfig.track_style);
             const loaded = await importPublishedCollection(
                 result,
                 (bytes, title) =>
@@ -93,8 +105,11 @@
             if (!mounted) return;
             tracks = loaded;
             await engine.select(tracks.map((row) => row.id));
-            boundsManager.fitBoundsOnLoad(tracks.map((row) => row.id));
             ready = true;
+            loading = false;
+            await tick();
+            signal.throwIfAborted();
+            if (mounted) fitTracks(tracks.map((row) => row.id));
         } catch (reason) {
             if (mounted && !signal.aborted)
                 error =
@@ -105,33 +120,55 @@
             if (mounted && !signal.aborted) loading = false;
         }
     }
+    function fitTracks(ids: string[]) {
+        waitingForMap?.();
+        waitingForMap = undefined;
+        const activeMap = get(map);
+        if (activeMap) {
+            activeMap.resize();
+            boundsManager.fitBoundsOnLoad(ids);
+        } else
+            waitingForMap = map.subscribe((loadedMap) => {
+                if (!loadedMap) return;
+                loadedMap.resize();
+                boundsManager.fitBoundsOnLoad(ids);
+                waitingForMap?.();
+                waitingForMap = undefined;
+            });
+    }
     async function select() {
         const ids = selected === 'all' ? tracks.map((track) => track.id) : [selected];
         await engine.select(ids);
-        boundsManager.fitBoundsOnLoad(ids);
+        fitTracks(ids);
     }
 </script>
 
-<div class="absolute inset-0 flex flex-col bg-background text-foreground">
-    <header class="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b p-3">
-        <div class="min-w-0">
-            <h1 class="font-semibold break-words">{collection?.title || 'GPX collection'}</h1>
-            <p class="text-xs text-muted-foreground">Read-only collection</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={loading} onclick={refresh}>Refresh</Button>
-            {#if ready && tracks.length}<Button
-                    variant="outline"
-                    href={`${resolve('/app')}?collection=${encodeURIComponent(slug)}`}
-                    target="_blank"
-                    rel="noopener noreferrer">Open copies in editor</Button
-                >{/if}
-        </div>
-    </header>
-    {#if collection?.description}<p class="shrink-0 px-3 pt-2 text-sm whitespace-pre-wrap">
-            {collection.description}
-        </p>{/if}
-    {#if tracks.length}
+<div
+    class="absolute inset-0 flex flex-col bg-background text-foreground"
+    role="region"
+    aria-label={collection?.title || 'GPX collection'}
+>
+    {#if embedConfig.view.header}
+        <header class="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b p-3">
+            <div class="min-w-0">
+                <h1 class="font-semibold break-words">{collection?.title || 'GPX collection'}</h1>
+                <p class="text-xs text-muted-foreground">Read-only collection</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <Button variant="outline" disabled={loading} onclick={refresh}>Refresh</Button>
+                {#if ready && tracks.length}<Button
+                        variant="outline"
+                        href={`${resolve('/app')}?collection=${encodeURIComponent(slug)}`}
+                        target="_blank"
+                        rel="noopener noreferrer">Open copies in editor</Button
+                    >{/if}
+            </div>
+        </header>
+        {#if collection?.description}<p class="shrink-0 px-3 pt-2 text-sm whitespace-pre-wrap">
+                {collection.description}
+            </p>{/if}
+    {/if}
+    {#if embedConfig.view.track_selector && tracks.length}
         <div class="shrink-0 p-3">
             <label class="sr-only" for="collection-view-track">Track</label><select
                 id="collection-view-track"
@@ -155,24 +192,20 @@
         <div class="grow min-h-40 relative">
             <Map class="h-full" geocoder={false} geolocate={false} hash={false} /><GPXLayers />
         </div>
-        {#if ready && tracks.length}<div
+        {#if ready && tracks.length && embedConfig.view.elevation}<div
                 class="shrink-0 flex gap-2 p-2"
-                style={elevation ? 'height: min(200px, 30dvh)' : 'height: 44px'}
+                style="height: min(200px, 30dvh)"
             >
-                <GPXStatistics
+                <GPXStatistics {statistics} {slicedStatistics} orientation="vertical" />
+                <ElevationProfile
                     {statistics}
                     {slicedStatistics}
-                    orientation={elevation ? 'vertical' : 'horizontal'}
+                    {hoveredPoint}
+                    {hoveredTrackpoint}
+                    {additionalDatasets}
+                    {elevationFill}
+                    showControls={false}
                 />
-                {#if elevation}<ElevationProfile
-                        {statistics}
-                        {slicedStatistics}
-                        {hoveredPoint}
-                        {hoveredTrackpoint}
-                        {additionalDatasets}
-                        {elevationFill}
-                        showControls={false}
-                    />{/if}
             </div>{/if}
     {/if}
 </div>

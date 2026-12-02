@@ -6,9 +6,11 @@ is unchanged; this release supplies the viewer URL and copyable iframe code.
 ## Enable this release
 
 1. Apply `encharted-access-gateway/supabase/migrations/20261202000000_gpxstudio_collections.sql`
-   once, after the existing `20261201000000_gpxstudio.sql` migration. Do not rerun
+   once, after the existing `20261201000000_gpxstudio.sql` migration. Then apply
+   `encharted-access-gateway/supabase/migrations/20261202010000_gpxstudio_embed_config.sql`
+   for owner-controlled appearance. Apply only migrations missing from your project. Do not rerun
    the original migration. The shared repository's `supabase/GPXSTUDIO.md` documents
-   both migrations and their disposable-database tests. The build does not apply SQL.
+   all three migrations and their disposable-database tests. The build does not apply SQL.
 2. Add **runtime** configuration to the GPX Cloudflare Worker:
 
    | Runtime setting | Type | Value |
@@ -58,6 +60,48 @@ The slug is intentionally not editable in this UI, preserving saved embed URLs.
 Changes to the title, approved entries, captions and order appear on viewer
 refresh without rebuilding the website.
 
+## Owner-controlled embed appearance
+
+`gpxstudio.collections.embed_config` is a validated JSONB object. Only the owner
+can change it through the existing collection RLS policy. Contributors and
+viewers may read their collection configuration but cannot update it. Published
+manifests expose the configuration for rendering without authentication.
+
+New and existing collections receive these defaults when the appearance migration
+is applied:
+
+```json
+{
+  "view": { "header": false, "track_selector": false, "elevation": false },
+  "track_style": {
+    "start_mark": false,
+    "end_mark": false,
+    "color": "#fff",
+    "thickness": "2px",
+    "opacity": 0.9
+  }
+}
+```
+
+In Cloud → Collections, the owner's collection settings form has an **Embedded
+view** section. Toggle the header (title, description and viewer actions), track
+selector, and elevation/statistics panel. Set start and end markers independently,
+choose a hex color or use the color picker, enter thickness in CSS pixels and
+opacity from 0 to 1. Use **Save collection settings**, then refresh/reload the
+viewer. With all view switches off, the embed is map-only; map attribution remains.
+
+Colors accept `#RGB` or `#RRGGBB`. Thickness is stored as a `px` string, from
+`0.5px` to `20px`. The database also validates booleans, numeric opacity, required
+fields and unknown keys, including requests made outside the Studio UI.
+
+The shared style overrides every embedded track/route, including files with their
+own GPX line styles. Selected tracks keep the same configured width and opacity.
+Start/end markers follow each whole track or route, not every disconnected segment.
+The override is display-only: stored GPX bytes, saved revisions, editor drafts and
+individual GPX styles are not changed. Downloading or opening copies retains those
+original file styles. Appearance changes apply to the collection's next viewer
+load and do not require new submissions or a website rebuild.
+
 ## Contributor flow
 
 Save local edits with **Save snapshot to cloud** first. Then use **Add to collection…**
@@ -76,9 +120,11 @@ Membership never grants access to another person's private cloud library.
 https://gpxstudio.enchart.me/embed?collection=class-fall-2026
 ```
 
-Optional viewer parameters: `elevation=0` hides the elevation chart;
-`basemap=mapboxCustom` selects the configured Mapbox background explicitly.
-Otherwise the configured editor basemap default is used. The viewer supports
+Optional viewer parameter: `basemap=mapboxCustom` selects the configured Mapbox
+background explicitly. Header, selector, elevation and track presentation come
+from the owner-saved configuration; the old `elevation` query parameter no longer
+overrides a collection viewer.
+Otherwise the configured editor basemap default is used. When enabled by the owner, the viewer supports
 track selection, statistics, elevation profiles, refresh and **Open copies in
 editor** in a separate full-page app. There are no editing controls, login
 requirements, or connections to persisted editor drafts in the viewer. Client-side

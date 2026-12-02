@@ -1,3 +1,4 @@
+import { defaultCollectionEmbedConfig } from '$lib/data/collection-embed-config';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import {
@@ -23,7 +24,7 @@ it('loads a public manifest without editor credentials or auth initialization', 
         assert.equal(init?.cache, 'no-store');
         return Response.json(manifest);
     });
-    assert.deepEqual(result, manifest);
+    assert.deepEqual(result, { ...manifest, embed_config: defaultCollectionEmbedConfig() });
 });
 it('rejects invalid addresses, foreign download URLs, duplicate entries and oversized collections', async () => {
     await assert.rejects(publishedCollection('../private'), /Invalid collection/);
@@ -91,5 +92,21 @@ it('stops at failed downloads, changed snapshots, corrupt GPX and aborted loads'
                 assert.fail('must not fetch');
             },
         })
+    );
+});
+
+it('loads owner presentation and rejects a malformed embed configuration', async () => {
+    const config = defaultCollectionEmbedConfig();
+    config.view.header = true;
+    config.track_style.color = '#123456';
+    const result = await publishedCollection(manifest.slug, async () =>
+        Response.json({ ...manifest, embed_config: config })
+    );
+    assert.deepEqual(result.embed_config, config);
+    await assert.rejects(
+        publishedCollection(manifest.slug, async () =>
+            Response.json({ ...manifest, embed_config: { view: 'incorrect' } })
+        ),
+        /Invalid collection embed/
     );
 });
