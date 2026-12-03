@@ -168,7 +168,12 @@
         if (!open && !busy) cloudPanel.set(undefined);
     }}
 >
-    <Dialog.Content class="sm:max-w-3xl max-h-[85dvh] overflow-y-auto" showCloseButton={!busy}>
+    <Dialog.Content
+        class={$cloudPanel === 'collections'
+            ? 'sm:max-w-6xl h-[90dvh] flex flex-col overflow-y-auto'
+            : 'sm:max-w-3xl max-h-[85dvh] overflow-y-auto'}
+        showCloseButton={!busy}
+    >
         <Dialog.Header>
             <Dialog.Title>Enchart cloud files</Dialog.Title>
             <Dialog.Description

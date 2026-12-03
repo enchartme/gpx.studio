@@ -59,12 +59,15 @@
     } = $props();
     let collections = $state<Collection[]>([]);
     let selectedId = $state('');
+    let panel = $state('settings');
+    let loadedCollectionId = '';
     let active = $derived(collections.find((row) => row.id === selectedId));
     let owned = $derived(active?.my_role === 'owner');
     let canSubmit = $derived(
         owned || (active?.my_role === 'contributor' && active.submissions_open)
     );
     let entries = $state<CollectionEntry[]>([]);
+    let selectedEntry = $derived(entries.find((entry) => entry.id === panel));
     let members = $state<CollectionMember[]>([]);
     let invites = $state<Invite[]>([]);
     let files = $state<CloudFile[]>([]);
@@ -107,6 +110,7 @@
                 invitation = result;
             }
             await loadLibrary(check);
+            if (suggestedFile && canSubmit) panel = 'add';
         });
     });
     onDestroy(() => {
@@ -141,11 +145,11 @@
     }
     async function details(check: () => void) {
         inviteUrl = '';
-        entries = [];
-        members = [];
-        invites = [];
+        const previousIndex = entries.findIndex((entry) => entry.id === panel);
         const collection = collections.find((row) => row.id === selectedId);
         if (!collection) return;
+        const changedCollection = loadedCollectionId !== collection.id;
+        if (changedCollection) panel = 'settings';
         title = collection.title;
         description = collection.description;
         submissionsOpen = collection.submissions_open;
@@ -159,6 +163,23 @@
         ]);
         check();
         entries = newEntries;
+        loadedCollectionId = collection.id;
+        if (
+            panel !== 'settings' &&
+            panel !== 'add' &&
+            !newEntries.some((entry) => entry.id === panel)
+        )
+            panel =
+                newEntries[Math.max(0, Math.min(previousIndex, newEntries.length - 1))]?.id ??
+                'settings';
+        if (
+            panel === 'add' &&
+            !(
+                collection.my_role === 'owner' ||
+                (collection.my_role === 'contributor' && collection.submissions_open)
+            )
+        )
+            panel = 'settings';
         members = newMembers;
         invites = newInvites;
     }
@@ -207,6 +228,7 @@
         await submitTrack(active.id, latest);
         check();
         await details(check);
+        panel = entries.find((entry) => entry.file_id === latest.id)?.id ?? 'add';
         message =
             'Saved snapshot submitted. It becomes visible in the public collection after the owner approves it and publishes the collection.';
     }
@@ -300,7 +322,7 @@
     );
 </script>
 
-<section class="grid gap-4" aria-label="Collections">
+<section class="collection-editor flex min-h-0 flex-1 flex-col gap-3" aria-label="Collections">
     <div class="flex items-center justify-between gap-2">
         <h3 class="font-semibold">Collections</h3>
         <Button variant="outline" disabled={busy} onclick={() => run((check) => reload(check))}
@@ -378,475 +400,649 @@
         </select>
     {:else}<p>You have no collections yet. Create one or follow an invitation link.</p>{/if}
     {#if active}
-        <div class="grid gap-2 rounded-md border p-3">
-            <h4 class="font-semibold">{active.title}</h4>
-            <p class="text-xs text-muted-foreground">
-                {active.published_at
-                    ? new Date(active.published_at).getTime() > Date.now()
-                        ? 'Scheduled publication'
-                        : 'Published'
-                    : 'Draft'} · {active.submissions_open
-                    ? 'Submissions open'
-                    : 'Submissions closed'}
-            </p>
-            <div class="flex flex-wrap gap-2">
-                <Button disabled={busy || !entries.length} onclick={() => run(openAll, true)}
-                    >Open all tracks</Button
-                >
-            </div>
-            <p class="text-xs text-muted-foreground">
-                Opens accessible collection snapshots as editable local copies, including pending
-                submissions you can review. Existing drafts are kept; saved collection tracks are
-                unchanged.
-            </p>
-            {#if openingProgress}<p role="status">{openingProgress}</p>{/if}
-            {#if owned}
-                <form
-                    class="grid gap-2"
-                    onsubmit={(event) => {
-                        event.preventDefault();
-                        void run(async (check) => {
-                            await updateCollection(active!.id, {
-                                title: title.trim(),
-                                description,
-                                submissions_open: submissionsOpen,
-                                embed_config: parseCollectionEmbedConfig({
-                                    ...embedConfig,
-                                    basemap: collectionBasemap,
-                                    track_style: {
-                                        ...embedConfig.track_style,
-                                        thickness: `${embedThickness}px`,
-                                    },
-                                }),
-                            });
-                            check();
-                            await reload(check);
-                            message = 'Collection settings saved.';
-                        });
-                    }}
-                >
-                    <Label for="collection-title">Title</Label><Input
-                        id="collection-title"
-                        bind:value={title}
-                        required
-                        maxlength={160}
+        <div class="collection-workspace">
+            <aside class="collection-sidebar" aria-label="Collection sidebar">
+                <nav aria-label="Collection sections" class="grid gap-1 p-2">
+                    <button
+                        class:chosen={panel === 'settings'}
+                        aria-current={panel === 'settings' ? 'page' : undefined}
                         disabled={busy}
-                    />
-                    <Label for="collection-description">Description</Label><textarea
-                        id="collection-description"
-                        class="rounded-md border bg-background p-2"
-                        bind:value={description}
-                        maxlength={5000}
-                        disabled={busy}
-                    ></textarea>
-                    <label class="flex items-center gap-2"
-                        ><input
-                            type="checkbox"
-                            bind:checked={submissionsOpen}
-                            disabled={busy}
-                        />Accept contributor submissions</label
+                        onclick={() => (panel = 'settings')}>Collection settings</button
                     >
-                    <fieldset class="grid gap-3 rounded-md border p-3">
-                        <legend class="px-1 font-medium">Embedded view</legend>
-                        <p class="text-xs text-muted-foreground">
-                            These settings apply to the published collection viewer. The original
-                            GPX files keep their own styles.
-                        </p>
-                        <label for="collection-basemap">Background map</label>
-                        <select
-                            id="collection-basemap"
-                            class="rounded-md border bg-background p-2"
-                            bind:value={collectionBasemap}
-                            disabled={busy}
-                        >
-                            <option value="">Studio default</option>
-                            {#each allowedEmbeddingBasemaps as basemap (basemap)}<option
-                                    value={basemap}
-                                    >{basemap === 'mapboxCustom'
-                                        ? 'Encharted Mapbox style'
-                                        : basemap}</option
-                                >{/each}
-                        </select>
-                        <label class="flex items-center gap-2"
-                            ><input
-                                type="checkbox"
-                                bind:checked={embedConfig.view.header}
-                                disabled={busy}
-                            />Show collection header</label
-                        >
-                        <label class="flex items-center gap-2"
-                            ><input
-                                type="checkbox"
-                                bind:checked={embedConfig.view.track_selector}
-                                disabled={busy}
-                            />Show track selector</label
-                        >
-                        <label class="flex items-center gap-2"
-                            ><input
-                                type="checkbox"
-                                bind:checked={embedConfig.view.elevation}
-                                disabled={busy}
-                            />Show elevation and statistics</label
-                        >
-                        <p class="font-medium">Shared track style</p>
-                        <label class="flex items-center gap-2"
-                            ><input
-                                type="checkbox"
-                                bind:checked={embedConfig.track_style.start_mark}
-                                disabled={busy}
-                            />Show track start markers</label
-                        >
-                        <label class="flex items-center gap-2"
-                            ><input
-                                type="checkbox"
-                                bind:checked={embedConfig.track_style.end_mark}
-                                disabled={busy}
-                            />Show track end markers</label
-                        >
-                        <div class="grid gap-2 sm:grid-cols-3">
-                            <div class="grid gap-1">
-                                <Label for="embed-track-color">Track color</Label>
-                                <div class="flex items-center gap-2">
-                                    <Input
-                                        id="embed-track-color"
-                                        bind:value={embedConfig.track_style.color}
-                                        pattern={'#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?'}
-                                        title="Hex color, e.g. #fff or #ffffff"
-                                        maxlength={7}
-                                        required
-                                        disabled={busy}
-                                        class="min-w-0"
-                                    />
-                                    <input
-                                        aria-label="Pick track color"
-                                        type="color"
-                                        class="h-9 w-10 shrink-0 rounded-md border"
-                                        value={colorPickerValue(embedConfig.track_style.color)}
-                                        oninput={(event) => {
-                                            embedConfig.track_style.color =
-                                                event.currentTarget.value;
-                                        }}
-                                        disabled={busy}
-                                    />
-                                </div>
-                            </div>
-                            <div class="grid gap-1">
-                                <Label for="embed-track-thickness">Thickness (px)</Label><Input
-                                    id="embed-track-thickness"
-                                    type="number"
-                                    min={0.5}
-                                    max={20}
-                                    step="any"
-                                    bind:value={embedThickness}
-                                    required
-                                    disabled={busy}
-                                />
-                            </div>
-                            <div class="grid gap-1">
-                                <Label for="embed-track-opacity">Opacity (0–1)</Label><Input
-                                    id="embed-track-opacity"
-                                    type="number"
-                                    min={0}
-                                    max={1}
-                                    step="any"
-                                    bind:value={embedConfig.track_style.opacity}
-                                    required
-                                    disabled={busy}
-                                />
-                            </div>
-                        </div>
-                    </fieldset>
-                    <Button type="submit" variant="outline" disabled={busy}
-                        >Save collection settings</Button
+                    <button
+                        class:chosen={panel === 'add'}
+                        aria-current={panel === 'add' ? 'page' : undefined}
+                        disabled={busy || !canSubmit}
+                        onclick={() => (panel = 'add')}>Add a track</button
                     >
-                </form>
-                <p class="text-xs text-muted-foreground">
-                    Publishing makes approved snapshots available without signing in. Pending
-                    entries and later personal edits stay private.
-                </p>
-                <Button
-                    disabled={busy}
-                    onclick={() =>
-                        run(async (check) => {
-                            await updateCollection(active!.id, {
-                                published_at: active!.published_at
-                                    ? null
-                                    : new Date().toISOString(),
-                            });
-                            check();
-                            await reload(check);
-                        })}
-                    >{active.published_at
-                        ? 'Unpublish collection'
-                        : 'Publish approved tracks'}</Button
+                </nav>
+                <div
+                    class="flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground"
                 >
-                <Label for="collection-embed-code">Read-only embed code</Label><textarea
-                    id="collection-embed-code"
-                    class="rounded-md border bg-background p-2 text-xs"
-                    readonly
-                    value={embedCode}
-                    rows={3}
-                ></textarea>
-                <div class="flex flex-wrap gap-2">
-                    <Button
-                        variant="outline"
-                        disabled={busy}
-                        onclick={() => run(() => copy(embedCode))}>Copy embed code</Button
-                    ><Button
-                        variant="outline"
-                        href={embedUrl}
-                        target="_blank"
-                        rel="noopener noreferrer">Open published viewer</Button
-                    >
+                    <span>Tracks</span><span>{entries.length}</span>
                 </div>
-            {:else}<p class="text-sm">{active.description}</p>{/if}
-        </div>
-        {#if canSubmit}
-            <form
-                class="grid gap-2 rounded-md border p-3"
-                onsubmit={(event) => {
-                    event.preventDefault();
-                    void run(submit);
-                }}
-            >
-                <Label for="collection-track">Add a track from your cloud library</Label>
-                <select
-                    id="collection-track"
-                    class="rounded-md border bg-background p-2"
-                    bind:value={selectedFile}
-                    disabled={busy}
-                >
-                    <option value="" disabled>Choose a saved track</option>
-                    {#each files as file (file.id)}<option value={file.id}>{file.title}</option
-                        >{/each}
-                </select>
-                <p class="text-xs text-muted-foreground">
-                    Submits the latest saved snapshot. Save local edits to cloud first. Editing the
-                    personal file later does not change this submission.
-                </p>
-                <div class="flex flex-wrap gap-2">
-                    <Button type="submit" disabled={busy || !selectedFile}
-                        >Submit saved track</Button
-                    >
-                    <Button
-                        variant="outline"
-                        disabled={busy}
-                        onclick={() => run((check) => loadLibrary(check))}>Refresh tracks</Button
-                    >
-                    {#if moreFiles}<Button
-                            variant="outline"
+                <nav class="collection-item-list" aria-label="Collection tracks">
+                    {#each entries as entry (entry.id)}
+                        <button
+                            class:chosen={panel === entry.id}
+                            aria-current={panel === entry.id ? 'page' : undefined}
                             disabled={busy}
-                            onclick={() => run((check) => loadLibrary(check, true))}
-                            >More tracks</Button
-                        >{/if}
-                </div>
-            </form>
-        {/if}
-        <h4 class="font-semibold">Submitted tracks</h4>
-        <ul class="grid gap-3">
-            {#each entries as entry (entry.id)}
-                <li class="grid gap-2 rounded-md border p-3">
-                    <div class="flex flex-wrap justify-between gap-2">
-                        <strong>{entry.title}</strong><span>{entry.approval_status}</span>
-                    </div>
-                    {#if owned}<p class="text-xs text-muted-foreground">
-                            Submitted by {entry.added_by === $cloudUser?.id
-                                ? 'you'
-                                : members.find((member) => member.user_id === entry.added_by)
-                                      ?.display_name ||
-                                  `former member ${entry.added_by.slice(0, 8)}`}
-                        </p>{/if}
-                    {#if owned}
-                        <form
-                            class="grid gap-2"
-                            onsubmit={(event) => {
-                                event.preventDefault();
-                                void run((check) => saveEntry(check, entry));
-                            }}
+                            onclick={() => (panel = entry.id)}
                         >
-                            <Label for={`caption-${entry.id}`}>Caption</Label><Input
-                                id={`caption-${entry.id}`}
-                                bind:value={entry.caption}
-                                maxlength={2000}
-                                disabled={busy}
-                            />
-                            <Label for={`position-${entry.id}`}>Display order (lower first)</Label
-                            ><Input
-                                id={`position-${entry.id}`}
-                                type="number"
-                                bind:value={entry.position}
-                                min={0}
-                                max={2147483647}
-                                step={1}
-                                required
-                                disabled={busy}
-                            />
-                            <Button variant="outline" type="submit" disabled={busy}
-                                >Save entry details</Button
+                            <span class="track-title">{entry.title}</span>
+                            <span
+                                class="track-status"
+                                class:approved={entry.approval_status === 'approved'}
+                                >{entry.approval_status === 'approved'
+                                    ? 'Approved'
+                                    : 'Pending'}</span
                             >
-                        </form>
-                    {:else if entry.caption}<p>{entry.caption}</p>{/if}
-                    <div class="flex flex-wrap gap-2">
-                        <Button
-                            variant="outline"
-                            disabled={busy}
-                            onclick={() => run((check) => download(check, entry))}
-                            >Download GPX</Button
-                        >
-                        {#if owned}<Button
-                                disabled={busy}
-                                onclick={() =>
-                                    run(async (check) => {
-                                        await updateEntry(entry.id, {
-                                            approval_status:
-                                                entry.approval_status === 'approved'
-                                                    ? 'pending'
-                                                    : 'approved',
+                        </button>
+                    {:else}<p class="p-3 text-sm text-muted-foreground">No tracks yet.</p>{/each}
+                </nav>
+                <div class="grid gap-2 border-t p-3">
+                    <Button disabled={busy || !entries.length} onclick={() => run(openAll, true)}
+                        >Open all tracks</Button
+                    >
+                    {#if openingProgress}<p role="status" class="text-xs">{openingProgress}</p>{/if}
+                </div>
+            </aside>
+            <section
+                class="collection-main"
+                aria-label={panel === 'settings'
+                    ? 'Collection settings'
+                    : panel === 'add'
+                      ? 'Add a track'
+                      : selectedEntry?.title || 'Collection item'}
+                aria-busy={busy}
+            >
+                {#if panel === 'settings'}
+                    <div class="grid gap-2 rounded-md border p-3">
+                        <h4 class="font-semibold">Collection settings</h4>
+                        <p class="text-sm text-muted-foreground">{active.title}</p>
+                        <p class="text-xs text-muted-foreground">
+                            {active.published_at
+                                ? new Date(active.published_at).getTime() > Date.now()
+                                    ? 'Scheduled publication'
+                                    : 'Published'
+                                : 'Draft'} · {active.submissions_open
+                                ? 'Submissions open'
+                                : 'Submissions closed'}
+                        </p>
+                        {#if owned}
+                            <form
+                                class="grid gap-2"
+                                onsubmit={(event) => {
+                                    event.preventDefault();
+                                    void run(async (check) => {
+                                        await updateCollection(active!.id, {
+                                            title: title.trim(),
+                                            description,
+                                            submissions_open: submissionsOpen,
+                                            embed_config: parseCollectionEmbedConfig({
+                                                ...embedConfig,
+                                                basemap: collectionBasemap,
+                                                track_style: {
+                                                    ...embedConfig.track_style,
+                                                    thickness: `${embedThickness}px`,
+                                                },
+                                            }),
                                         });
                                         check();
-                                        await details(check);
-                                    })}
-                                >{entry.approval_status === 'approved'
-                                    ? 'Return to pending'
-                                    : 'Approve snapshot'}</Button
-                            >{/if}
-                        {#if owned || entry.added_by === $cloudUser?.id}<Button
-                                variant="outline"
-                                disabled={busy}
-                                onclick={() =>
-                                    run(async (check) => {
-                                        await withdrawEntry(entry.id);
-                                        check();
-                                        await details(check);
-                                        message =
-                                            'Submission removed. The personal cloud file is unchanged.';
-                                    })}
-                                >{owned ? 'Remove submission' : 'Withdraw submission'}</Button
-                            >{/if}
-                    </div>
-                </li>
-            {:else}<li>No submissions are visible yet.</li>{/each}
-        </ul>
-        {#if owned}
-            <details class="rounded-md border p-3">
-                <summary class="cursor-pointer font-medium">Contributors and invitations</summary>
-                <form
-                    class="mt-3 grid gap-2"
-                    onsubmit={(event) => {
-                        event.preventDefault();
-                        void run(async (check) => {
-                            const result = await createInvite(
-                                active!.id,
-                                inviteRole,
-                                inviteDays * 24
-                            );
-                            check();
-                            const value = new URL(resolve('/app'), location.origin);
-                            value.searchParams.set('join', result.token);
-                            const latest = await collectionInvites(active!.id);
-                            check();
-                            inviteUrl = value.href;
-                            invites = latest;
-                        });
-                    }}
-                >
-                    <Label for="invite-role">Invitation role</Label><select
-                        id="invite-role"
-                        class="rounded-md border bg-background p-2"
-                        bind:value={inviteRole}
-                        disabled={busy}
-                        ><option value="contributor">Contributor: submit tracks</option><option
-                            value="viewer">Viewer: view approved tracks</option
-                        ></select
-                    >
-                    <Label for="invite-days">Valid for (days)</Label><Input
-                        id="invite-days"
-                        type="number"
-                        bind:value={inviteDays}
-                        min={1}
-                        max={30}
-                        step={1}
-                        required
-                        disabled={busy}
-                    />
-                    <Button type="submit" disabled={busy}>Create join link</Button>
-                </form>
-                {#if inviteUrl}<div class="mt-3 grid gap-2">
-                        <Label for="invite-url">New join link (copy it now)</Label><Input
-                            id="invite-url"
-                            readonly
-                            value={inviteUrl}
-                        /><Button
-                            variant="outline"
-                            disabled={busy}
-                            onclick={() => run(() => copy(inviteUrl))}>Copy join link</Button
-                        >
-                    </div>{/if}
-                <p class="my-3 text-xs text-muted-foreground">
-                    Anyone with a valid link can join its role. Revoking a link stops new joins;
-                    existing members remain. Remove a member below to stop their submissions, and
-                    remove their entries separately if needed.
-                </p>
-                <ul class="grid gap-2">
-                    {#each invites as invite (invite.id)}<li
-                            class="flex flex-wrap items-center justify-between gap-2"
-                        >
-                            <span
-                                >{invite.role} · {invite.revoked_at
-                                    ? 'Revoked'
-                                    : new Date(invite.expires_at).getTime() <= Date.now()
-                                      ? 'Expired'
-                                      : `Expires ${new Date(invite.expires_at).toLocaleDateString()}`}
-                                · {invite.use_count} joins</span
-                            >{#if !invite.revoked_at}<Button
-                                    variant="outline"
-                                    disabled={busy}
-                                    onclick={() =>
-                                        run(async (check) => {
-                                            await revokeInvite(invite.id);
-                                            check();
-                                            inviteUrl = '';
-                                            await details(check);
-                                        })}>Revoke link</Button
-                                >{/if}
-                        </li>{/each}
-                </ul>
-                <h5 class="mt-4 font-medium">Members</h5>
-                <ul class="mt-2 grid gap-2">
-                    {#each members as member (member.user_id)}<li
-                            class="flex flex-wrap items-center gap-2"
-                        >
-                            <span class="grow">{member.display_name}</span><select
-                                aria-label={`Role for ${member.display_name}`}
-                                class="rounded-md border bg-background p-2"
-                                value={member.role}
-                                disabled={busy}
-                                onchange={(event) => {
-                                    const role = event.currentTarget.value;
-                                    void run(async (check) => {
-                                        await setMember(active!.id, member.user_id, role);
-                                        check();
-                                        await details(check);
+                                        await reload(check);
+                                        message = 'Collection settings saved.';
                                     });
                                 }}
-                                ><option value="contributor">Contributor</option><option
-                                    value="viewer">Viewer</option
-                                ></select
-                            ><Button
-                                variant="outline"
+                            >
+                                <Label for="collection-title">Title</Label><Input
+                                    id="collection-title"
+                                    bind:value={title}
+                                    required
+                                    maxlength={160}
+                                    disabled={busy}
+                                />
+                                <Label for="collection-description">Description</Label><textarea
+                                    id="collection-description"
+                                    class="rounded-md border bg-background p-2"
+                                    bind:value={description}
+                                    maxlength={5000}
+                                    disabled={busy}
+                                ></textarea>
+                                <label class="flex items-center gap-2"
+                                    ><input
+                                        type="checkbox"
+                                        bind:checked={submissionsOpen}
+                                        disabled={busy}
+                                    />Accept contributor submissions</label
+                                >
+                                <fieldset class="grid gap-3 rounded-md border p-3">
+                                    <legend class="px-1 font-medium">Embedded view</legend>
+                                    <p class="text-xs text-muted-foreground">
+                                        These settings apply to the published collection viewer. The
+                                        original GPX files keep their own styles.
+                                    </p>
+                                    <label for="collection-basemap">Background map</label>
+                                    <select
+                                        id="collection-basemap"
+                                        class="rounded-md border bg-background p-2"
+                                        bind:value={collectionBasemap}
+                                        disabled={busy}
+                                    >
+                                        <option value="">Studio default</option>
+                                        {#each allowedEmbeddingBasemaps as basemap (basemap)}<option
+                                                value={basemap}
+                                                >{basemap === 'mapboxCustom'
+                                                    ? 'Encharted Mapbox style'
+                                                    : basemap}</option
+                                            >{/each}
+                                    </select>
+                                    <label class="flex items-center gap-2"
+                                        ><input
+                                            type="checkbox"
+                                            bind:checked={embedConfig.view.header}
+                                            disabled={busy}
+                                        />Show collection header</label
+                                    >
+                                    <label class="flex items-center gap-2"
+                                        ><input
+                                            type="checkbox"
+                                            bind:checked={embedConfig.view.track_selector}
+                                            disabled={busy}
+                                        />Show track selector</label
+                                    >
+                                    <label class="flex items-center gap-2"
+                                        ><input
+                                            type="checkbox"
+                                            bind:checked={embedConfig.view.elevation}
+                                            disabled={busy}
+                                        />Show elevation and statistics</label
+                                    >
+                                    <p class="font-medium">Shared track style</p>
+                                    <label class="flex items-center gap-2"
+                                        ><input
+                                            type="checkbox"
+                                            bind:checked={embedConfig.track_style.start_mark}
+                                            disabled={busy}
+                                        />Show track start markers</label
+                                    >
+                                    <label class="flex items-center gap-2"
+                                        ><input
+                                            type="checkbox"
+                                            bind:checked={embedConfig.track_style.end_mark}
+                                            disabled={busy}
+                                        />Show track end markers</label
+                                    >
+                                    <div class="grid gap-2 sm:grid-cols-3">
+                                        <div class="grid gap-1">
+                                            <Label for="embed-track-color">Track color</Label>
+                                            <div class="flex items-center gap-2">
+                                                <Input
+                                                    id="embed-track-color"
+                                                    bind:value={embedConfig.track_style.color}
+                                                    pattern={'#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?'}
+                                                    title="Hex color, e.g. #fff or #ffffff"
+                                                    maxlength={7}
+                                                    required
+                                                    disabled={busy}
+                                                    class="min-w-0"
+                                                />
+                                                <input
+                                                    aria-label="Pick track color"
+                                                    type="color"
+                                                    class="h-9 w-10 shrink-0 rounded-md border"
+                                                    value={colorPickerValue(
+                                                        embedConfig.track_style.color
+                                                    )}
+                                                    oninput={(event) => {
+                                                        embedConfig.track_style.color =
+                                                            event.currentTarget.value;
+                                                    }}
+                                                    disabled={busy}
+                                                />
+                                            </div>
+                                        </div>
+                                        <div class="grid gap-1">
+                                            <Label for="embed-track-thickness">Thickness (px)</Label
+                                            ><Input
+                                                id="embed-track-thickness"
+                                                type="number"
+                                                min={0.5}
+                                                max={20}
+                                                step="any"
+                                                bind:value={embedThickness}
+                                                required
+                                                disabled={busy}
+                                            />
+                                        </div>
+                                        <div class="grid gap-1">
+                                            <Label for="embed-track-opacity">Opacity (0–1)</Label
+                                            ><Input
+                                                id="embed-track-opacity"
+                                                type="number"
+                                                min={0}
+                                                max={1}
+                                                step="any"
+                                                bind:value={embedConfig.track_style.opacity}
+                                                required
+                                                disabled={busy}
+                                            />
+                                        </div>
+                                    </div>
+                                </fieldset>
+                                <Button type="submit" variant="outline" disabled={busy}
+                                    >Save collection settings</Button
+                                >
+                            </form>
+                            <p class="text-xs text-muted-foreground">
+                                Publishing makes approved snapshots available without signing in.
+                                Pending entries and later personal edits stay private.
+                            </p>
+                            <Button
                                 disabled={busy}
                                 onclick={() =>
                                     run(async (check) => {
-                                        await setMember(active!.id, member.user_id, null);
+                                        await updateCollection(active!.id, {
+                                            published_at: active!.published_at
+                                                ? null
+                                                : new Date().toISOString(),
+                                        });
                                         check();
-                                        await details(check);
-                                    })}>Remove member</Button
+                                        await reload(check);
+                                    })}
+                                >{active.published_at
+                                    ? 'Unpublish collection'
+                                    : 'Publish approved tracks'}</Button
                             >
-                        </li>{:else}<li>No members have joined yet.</li>{/each}
-                </ul>
-            </details>
-        {/if}
+                            <Label for="collection-embed-code">Read-only embed code</Label><textarea
+                                id="collection-embed-code"
+                                class="rounded-md border bg-background p-2 text-xs"
+                                readonly
+                                value={embedCode}
+                                rows={3}
+                            ></textarea>
+                            <div class="flex flex-wrap gap-2">
+                                <Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onclick={() => run(() => copy(embedCode))}
+                                    >Copy embed code</Button
+                                ><Button
+                                    variant="outline"
+                                    href={embedUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer">Open published viewer</Button
+                                >
+                            </div>
+                        {:else}<p class="text-sm">{active.description}</p>{/if}
+                    </div>
+                    {#if owned}
+                        <details class="rounded-md border p-3">
+                            <summary class="cursor-pointer font-medium"
+                                >Contributors and invitations</summary
+                            >
+                            <form
+                                class="mt-3 grid gap-2"
+                                onsubmit={(event) => {
+                                    event.preventDefault();
+                                    void run(async (check) => {
+                                        const result = await createInvite(
+                                            active!.id,
+                                            inviteRole,
+                                            inviteDays * 24
+                                        );
+                                        check();
+                                        const value = new URL(resolve('/app'), location.origin);
+                                        value.searchParams.set('join', result.token);
+                                        const latest = await collectionInvites(active!.id);
+                                        check();
+                                        inviteUrl = value.href;
+                                        invites = latest;
+                                    });
+                                }}
+                            >
+                                <Label for="invite-role">Invitation role</Label><select
+                                    id="invite-role"
+                                    class="rounded-md border bg-background p-2"
+                                    bind:value={inviteRole}
+                                    disabled={busy}
+                                    ><option value="contributor">Contributor: submit tracks</option
+                                    ><option value="viewer">Viewer: view approved tracks</option
+                                    ></select
+                                >
+                                <Label for="invite-days">Valid for (days)</Label><Input
+                                    id="invite-days"
+                                    type="number"
+                                    bind:value={inviteDays}
+                                    min={1}
+                                    max={30}
+                                    step={1}
+                                    required
+                                    disabled={busy}
+                                />
+                                <Button type="submit" disabled={busy}>Create join link</Button>
+                            </form>
+                            {#if inviteUrl}<div class="mt-3 grid gap-2">
+                                    <Label for="invite-url">New join link (copy it now)</Label
+                                    ><Input id="invite-url" readonly value={inviteUrl} /><Button
+                                        variant="outline"
+                                        disabled={busy}
+                                        onclick={() => run(() => copy(inviteUrl))}
+                                        >Copy join link</Button
+                                    >
+                                </div>{/if}
+                            <p class="my-3 text-xs text-muted-foreground">
+                                Anyone with a valid link can join its role. Revoking a link stops
+                                new joins; existing members remain. Remove a member below to stop
+                                their submissions, and remove their entries separately if needed.
+                            </p>
+                            <ul class="grid gap-2">
+                                {#each invites as invite (invite.id)}<li
+                                        class="flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                        <span
+                                            >{invite.role} · {invite.revoked_at
+                                                ? 'Revoked'
+                                                : new Date(invite.expires_at).getTime() <=
+                                                    Date.now()
+                                                  ? 'Expired'
+                                                  : `Expires ${new Date(invite.expires_at).toLocaleDateString()}`}
+                                            · {invite.use_count} joins</span
+                                        >{#if !invite.revoked_at}<Button
+                                                variant="outline"
+                                                disabled={busy}
+                                                onclick={() =>
+                                                    run(async (check) => {
+                                                        await revokeInvite(invite.id);
+                                                        check();
+                                                        inviteUrl = '';
+                                                        await details(check);
+                                                    })}>Revoke link</Button
+                                            >{/if}
+                                    </li>{/each}
+                            </ul>
+                            <h5 class="mt-4 font-medium">Members</h5>
+                            <ul class="mt-2 grid gap-2">
+                                {#each members as member (member.user_id)}<li
+                                        class="flex flex-wrap items-center gap-2"
+                                    >
+                                        <span class="grow">{member.display_name}</span><select
+                                            aria-label={`Role for ${member.display_name}`}
+                                            class="rounded-md border bg-background p-2"
+                                            value={member.role}
+                                            disabled={busy}
+                                            onchange={(event) => {
+                                                const role = event.currentTarget.value;
+                                                void run(async (check) => {
+                                                    await setMember(
+                                                        active!.id,
+                                                        member.user_id,
+                                                        role
+                                                    );
+                                                    check();
+                                                    await details(check);
+                                                });
+                                            }}
+                                            ><option value="contributor">Contributor</option><option
+                                                value="viewer">Viewer</option
+                                            ></select
+                                        ><Button
+                                            variant="outline"
+                                            disabled={busy}
+                                            onclick={() =>
+                                                run(async (check) => {
+                                                    await setMember(
+                                                        active!.id,
+                                                        member.user_id,
+                                                        null
+                                                    );
+                                                    check();
+                                                    await details(check);
+                                                })}>Remove member</Button
+                                        >
+                                    </li>{:else}<li>No members have joined yet.</li>{/each}
+                            </ul>
+                        </details>
+                    {/if}
+                {:else if panel === 'add'}
+                    <h4 class="font-semibold">Add a track</h4>
+                    {#if canSubmit}
+                        <form
+                            class="grid gap-2 rounded-md border p-3"
+                            onsubmit={(event) => {
+                                event.preventDefault();
+                                void run(submit);
+                            }}
+                        >
+                            <Label for="collection-track">Add a track from your cloud library</Label
+                            >
+                            <select
+                                id="collection-track"
+                                class="rounded-md border bg-background p-2"
+                                bind:value={selectedFile}
+                                disabled={busy}
+                            >
+                                <option value="" disabled>Choose a saved track</option>
+                                {#each files as file (file.id)}<option value={file.id}
+                                        >{file.title}</option
+                                    >{/each}
+                            </select>
+                            <p class="text-xs text-muted-foreground">
+                                Submits the latest saved snapshot. Save local edits to cloud first.
+                                Editing the personal file later does not change this submission.
+                            </p>
+                            <div class="flex flex-wrap gap-2">
+                                <Button type="submit" disabled={busy || !selectedFile}
+                                    >Submit saved track</Button
+                                >
+                                <Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onclick={() => run((check) => loadLibrary(check))}
+                                    >Refresh tracks</Button
+                                >
+                                {#if moreFiles}<Button
+                                        variant="outline"
+                                        disabled={busy}
+                                        onclick={() => run((check) => loadLibrary(check, true))}
+                                        >More tracks</Button
+                                    >{/if}
+                            </div>
+                        </form>
+                    {/if}
+
+                    {#if !canSubmit}<p class="text-sm text-muted-foreground">
+                            You cannot submit tracks to this collection.
+                        </p>{/if}
+                {:else}
+                    <ul class="grid gap-3">
+                        {#each selectedEntry ? [selectedEntry] : [] as entry (entry.id)}
+                            <li class="grid gap-2 rounded-md border p-3">
+                                <div class="flex flex-wrap justify-between gap-2">
+                                    <strong>{entry.title}</strong><span
+                                        >{entry.approval_status}</span
+                                    >
+                                </div>
+                                {#if owned}<p class="text-xs text-muted-foreground">
+                                        Submitted by {entry.added_by === $cloudUser?.id
+                                            ? 'you'
+                                            : members.find(
+                                                  (member) => member.user_id === entry.added_by
+                                              )?.display_name ||
+                                              `former member ${entry.added_by.slice(0, 8)}`}
+                                    </p>{/if}
+                                {#if owned}
+                                    <form
+                                        class="grid gap-2"
+                                        onsubmit={(event) => {
+                                            event.preventDefault();
+                                            void run((check) => saveEntry(check, entry));
+                                        }}
+                                    >
+                                        <Label for={`caption-${entry.id}`}>Caption</Label><Input
+                                            id={`caption-${entry.id}`}
+                                            bind:value={entry.caption}
+                                            maxlength={2000}
+                                            disabled={busy}
+                                        />
+                                        <Label for={`position-${entry.id}`}
+                                            >Display order (lower first)</Label
+                                        ><Input
+                                            id={`position-${entry.id}`}
+                                            type="number"
+                                            bind:value={entry.position}
+                                            min={0}
+                                            max={2147483647}
+                                            step={1}
+                                            required
+                                            disabled={busy}
+                                        />
+                                        <Button variant="outline" type="submit" disabled={busy}
+                                            >Save entry details</Button
+                                        >
+                                    </form>
+                                {:else if entry.caption}<p>{entry.caption}</p>{/if}
+                                <div class="flex flex-wrap gap-2">
+                                    <Button
+                                        variant="outline"
+                                        disabled={busy}
+                                        onclick={() => run((check) => download(check, entry))}
+                                        >Download GPX</Button
+                                    >
+                                    {#if owned}<Button
+                                            disabled={busy}
+                                            onclick={() =>
+                                                run(async (check) => {
+                                                    await updateEntry(entry.id, {
+                                                        approval_status:
+                                                            entry.approval_status === 'approved'
+                                                                ? 'pending'
+                                                                : 'approved',
+                                                    });
+                                                    check();
+                                                    await details(check);
+                                                })}
+                                            >{entry.approval_status === 'approved'
+                                                ? 'Return to pending'
+                                                : 'Approve snapshot'}</Button
+                                        >{/if}
+                                    {#if owned || entry.added_by === $cloudUser?.id}<Button
+                                            variant="outline"
+                                            disabled={busy}
+                                            onclick={() =>
+                                                run(async (check) => {
+                                                    await withdrawEntry(entry.id);
+                                                    check();
+                                                    await details(check);
+                                                    message =
+                                                        'Submission removed. The personal cloud file is unchanged.';
+                                                })}
+                                            >{owned
+                                                ? 'Remove submission'
+                                                : 'Withdraw submission'}</Button
+                                        >{/if}
+                                </div>
+                            </li>
+                        {:else}<li>Choose a track in the sidebar.</li>{/each}
+                    </ul>
+                {/if}
+            </section>
+        </div>
     {/if}
     {#if error}<p role="alert" class="text-destructive break-words">{error}</p>{/if}
     {#if message}<p role="status">{message}</p>{/if}
 </section>
+
+<style>
+    .collection-workspace {
+        display: grid;
+        grid-template-columns: 14rem minmax(0, 1fr);
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+    }
+    .collection-sidebar {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+        border-right: 1px solid var(--border);
+        background: color-mix(in srgb, var(--muted) 30%, transparent);
+    }
+    .collection-sidebar nav button {
+        width: 100%;
+        padding: 0.65rem 0.75rem;
+        border-radius: 0.375rem;
+        text-align: left;
+        font-size: 0.875rem;
+        line-height: 1.35;
+        cursor: pointer;
+    }
+    .collection-sidebar nav button:hover:not(:disabled) {
+        background: var(--accent);
+    }
+    .collection-sidebar nav button:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: -2px;
+    }
+    .collection-sidebar nav button:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+    .collection-sidebar nav button.chosen {
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+        box-shadow: inset 3px 0 0 var(--primary);
+    }
+    .collection-item-list {
+        min-height: 0;
+        flex: 1;
+        overflow-y: auto;
+        padding: 0 0.5rem 0.5rem;
+    }
+    .collection-item-list button {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.3rem;
+        margin-bottom: 0.25rem;
+    }
+    .track-title {
+        overflow-wrap: anywhere;
+    }
+    .track-status {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 9999px;
+        padding: 0.1rem 0.45rem;
+        color: var(--muted-foreground);
+        font-size: 0.65rem;
+        line-height: 1.3;
+    }
+    .track-status.approved {
+        color: var(--foreground);
+        background: var(--background);
+    }
+    .collection-main {
+        min-width: 0;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+    @media (max-width: 639px) {
+        .collection-workspace {
+            grid-template-columns: 8.5rem minmax(0, 1fr);
+        }
+        .collection-sidebar nav button {
+            padding: 0.5rem;
+            font-size: 0.8rem;
+        }
+        .collection-main {
+            padding: 0.75rem;
+        }
+    }
+</style>

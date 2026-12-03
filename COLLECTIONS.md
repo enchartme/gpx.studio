@@ -235,3 +235,18 @@ optimistic revision continuity, authentication, path validation, interrupted
 cleanup, owner-only RPCs and removal of references across collections. Use the
 shared repository's `supabase/tests/gpxstudio-file-deletion.sql` only with a fresh
 disposable PostgreSQL database.
+
+## Collection editor layout
+
+Below **Your collections**, the sidebar switches between **Collection settings**,
+**Add a track**, and individual submitted tracks with **Pending / Approved** badges.
+Only the chosen view appears in the main panel. Settings include publication,
+embed appearance and contributors/invitations; add-track controls are available
+only when the user's role and submission rules allow them.
+
+The track list and detail pane scroll independently inside the wider Cloud dialog.
+Approving or saving an entry keeps it selected and refreshes its status. Submitting
+a track selects the new entry. Removing the selected entry chooses a neighboring
+entry, or returns to settings when none remain. Choosing another collection resets
+the main view to its settings. **Open all tracks** remains at the bottom of the
+sidebar. This layout change requires no database migration or new runtime setting.
