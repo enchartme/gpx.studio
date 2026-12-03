@@ -250,3 +250,32 @@ a track selects the new entry. Removing the selected entry chooses a neighboring
 entry, or returns to settings when none remain. Choosing another collection resets
 the main view to its settings. **Open all tracks** remains at the bottom of the
 sidebar. This layout change requires no database migration or new runtime setting.
+
+## Review and approve newer cloud revisions
+
+Apply `encharted-access-gateway/supabase/migrations/20261203010000_gpxstudio_collection_updates.sql`
+then deploy the Studio update. No additional runtime secret is needed.
+
+Owners see **Update available** beside a submitted track when its cloud file has a
+newer ready revision than the collection includes. Use **Check for updates** to
+refresh the active collection. Opening a collection also checks automatically.
+The existing Pending/Approved badge still describes the included snapshot.
+
+Select the item to download the update or open it as a local copy in the editor.
+The included snapshot can be downloaded separately for comparison. **Approve
+update** replaces that entry's pinned revision and marks it approved, preserving
+its caption, order and entry ID. Published viewers receive the approved version
+on refresh. The existing published snapshot remains available until that action;
+other collections referencing the file keep their independent pinned versions.
+
+Approval uses both the included revision and the exact candidate shown for review.
+If another cloud save or another owner's approval happens first, it fails with a
+refresh/review message rather than silently accepting a different revision.
+Pending uploads and archived/deleting files never appear as candidates.
+
+Collection owners can read only the current ready head of files already submitted
+to their collection, in addition to the submitted snapshots they could read before.
+Members/viewers do not gain access to unapproved updates or unrelated private
+history. Withdrawing all submissions removes the collection owner's review access.
+Renaming the private library title alone does not create a new GPX snapshot; save a
+new cloud revision to submit changed file content for review.

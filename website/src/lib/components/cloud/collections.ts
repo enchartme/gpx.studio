@@ -27,6 +27,14 @@ export type CollectionEntry = {
     object_path: string;
     created_at: string;
 };
+export type CollectionFileUpdate = {
+    entry_id: string;
+    revision_id: string;
+    title: string;
+    byte_size: number;
+    object_path: string;
+    committed_at: string;
+};
 export type CollectionMember = {
     user_id: string;
     role: 'contributor' | 'viewer';
@@ -94,6 +102,36 @@ export async function collectionEntries(id: string): Promise<CollectionEntry[]> 
         if (!data || data.length < 200) return result;
     }
 }
+/** Only the collection owner can discover and review newer private snapshots. */
+export async function collectionFileUpdates(id: string): Promise<CollectionFileUpdate[]> {
+    const check = collectionAccount();
+    const rows: CollectionFileUpdate[] = [];
+    for (let offset = 0; ; offset += 200) {
+        const { data, error } = await db()
+            .rpc('get_collection_file_updates', { p_collection_id: id })
+            .range(offset, offset + 199);
+        fail(error);
+        check();
+        rows.push(...(data ?? []));
+        if (!data || data.length < 200) return rows;
+    }
+}
+export async function approveCollectionFileUpdate(
+    entry: CollectionEntry,
+    update: CollectionFileUpdate
+) {
+    if (update.entry_id !== entry.id)
+        throw new CloudError('The update belongs to another collection entry.');
+    const check = collectionAccount();
+    const { error } = await db().rpc('approve_collection_file_update', {
+        p_entry_id: entry.id,
+        p_expected_revision_id: entry.revision_id,
+        p_new_revision_id: update.revision_id,
+    });
+    fail(error);
+    check();
+}
+
 export async function collectionMembers(id: string): Promise<CollectionMember[]> {
     const check = collectionAccount();
     const result: CollectionMember[] = [];

@@ -27,6 +27,9 @@
     import {
         myCollections,
         collectionEntries,
+        collectionFileUpdates,
+        approveCollectionFileUpdate,
+        type CollectionFileUpdate,
         collectionMembers,
         collectionInvites,
         createCollection,
@@ -67,6 +70,7 @@
         owned || (active?.my_role === 'contributor' && active.submissions_open)
     );
     let entries = $state<CollectionEntry[]>([]);
+    let updates = $state<Record<string, CollectionFileUpdate>>({});
     let selectedEntry = $derived(entries.find((entry) => entry.id === panel));
     let members = $state<CollectionMember[]>([]);
     let invites = $state<Invite[]>([]);
@@ -156,13 +160,17 @@
         embedConfig = parseCollectionEmbedConfig(collection.embed_config);
         embedThickness = Number.parseFloat(embedConfig.track_style.thickness);
         collectionBasemap = embedConfig.basemap ?? '';
-        const [newEntries, newMembers, newInvites] = await Promise.all([
+        const [newEntries, newMembers, newInvites, newUpdates] = await Promise.all([
             collectionEntries(collection.id),
             collection.my_role === 'owner' ? collectionMembers(collection.id) : Promise.resolve([]),
             collection.my_role === 'owner' ? collectionInvites(collection.id) : Promise.resolve([]),
+            collection.my_role === 'owner'
+                ? collectionFileUpdates(collection.id)
+                : Promise.resolve([]),
         ]);
         check();
         entries = newEntries;
+        updates = Object.fromEntries(newUpdates.map((update) => [update.entry_id, update]));
         loadedCollectionId = collection.id;
         if (
             panel !== 'settings' &&
@@ -272,6 +280,59 @@
         await engine.select(ids);
         check();
         boundsManager.fitBoundsOnLoad(ids);
+    }
+    function updatedSnapshot(
+        entry: CollectionEntry,
+        update: CollectionFileUpdate
+    ): CollectionEntry {
+        return {
+            ...entry,
+            revision_id: update.revision_id,
+            title: update.title,
+            byte_size: update.byte_size,
+            object_path: update.object_path,
+        };
+    }
+    async function openUpdate(
+        check: () => void,
+        entry: CollectionEntry,
+        update: CollectionFileUpdate
+    ) {
+        const candidate = updatedSnapshot(entry, update);
+        const ids = await openCollectionEntries([candidate], {
+            check,
+            download: (path) => cloudGateway.download(path),
+            importFile: (bytes, title) =>
+                loadFiles([
+                    new File(
+                        [
+                            withCloudIdentity(bytes, {
+                                project: cloudProject,
+                                ownerId: candidate.object_path.split('/')[0],
+                                fileId: candidate.file_id,
+                                revisionId: candidate.revision_id,
+                            }),
+                        ],
+                        `${title}.gpx`,
+                        { type: 'application/gpx+xml' }
+                    ),
+                ]),
+        });
+        check();
+        await engine.select(ids);
+        check();
+        boundsManager.fitBoundsOnLoad(ids);
+    }
+    async function approveUpdate(
+        check: () => void,
+        entry: CollectionEntry,
+        update: CollectionFileUpdate
+    ) {
+        await approveCollectionFileUpdate(entry, update);
+        check();
+        await details(check);
+        message =
+            'Update approved. This collection now includes the reviewed snapshot; other collections keep their versions.';
     }
     async function download(check: () => void, entry: CollectionEntry) {
         const { data, error: failure } = await requireCloudClient()
@@ -419,7 +480,14 @@
                 <div
                     class="flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground"
                 >
-                    <span>Tracks</span><span>{entries.length}</span>
+                    <span>Tracks ({entries.length})</span>
+                    {#if owned}<button
+                            type="button"
+                            class="text-xs underline underline-offset-2 disabled:opacity-50"
+                            aria-label="Check for updates"
+                            disabled={busy}
+                            onclick={() => run((check) => details(check))}>Check updates</button
+                        >{/if}
                 </div>
                 <nav class="collection-item-list" aria-label="Collection tracks">
                     {#each entries as entry (entry.id)}
@@ -430,13 +498,18 @@
                             onclick={() => (panel = entry.id)}
                         >
                             <span class="track-title">{entry.title}</span>
-                            <span
-                                class="track-status"
-                                class:approved={entry.approval_status === 'approved'}
-                                >{entry.approval_status === 'approved'
-                                    ? 'Approved'
-                                    : 'Pending'}</span
-                            >
+                            <span class="flex flex-wrap items-center gap-1">
+                                <span
+                                    class="track-status"
+                                    class:approved={entry.approval_status === 'approved'}
+                                    >{entry.approval_status === 'approved'
+                                        ? 'Approved'
+                                        : 'Pending'}</span
+                                >
+                                {#if owned && updates[entry.id]}<span class="update-badge"
+                                        >Update available</span
+                                    >{/if}
+                            </span>
                         </button>
                     {:else}<p class="p-3 text-sm text-muted-foreground">No tracks yet.</p>{/each}
                 </nav>
@@ -870,6 +943,55 @@
                                               )?.display_name ||
                                               `former member ${entry.added_by.slice(0, 8)}`}
                                     </p>{/if}
+                                {#if owned && updates[entry.id]}
+                                    {@const update = updates[entry.id]}
+                                    <aside
+                                        aria-label="Available track update"
+                                        class="grid gap-3 rounded-md border border-primary/30 bg-muted/40 p-3"
+                                    >
+                                        <h5 class="font-semibold">Update available</h5>
+                                        <p class="text-sm">
+                                            The cloud file has a newer snapshot. This collection
+                                            keeps the included version until you approve the update.
+                                        </p>
+                                        <p class="text-sm">
+                                            <strong>{update.title}</strong><br />Saved {new Date(
+                                                update.committed_at
+                                            ).toLocaleString()} · {(
+                                                update.byte_size / 1024
+                                            ).toFixed(1)} KiB
+                                        </p>
+                                        <div class="flex flex-wrap gap-2">
+                                            <Button
+                                                variant="outline"
+                                                disabled={busy}
+                                                onclick={() =>
+                                                    run((check) =>
+                                                        download(
+                                                            check,
+                                                            updatedSnapshot(entry, update)
+                                                        )
+                                                    )}>Download update</Button
+                                            >
+                                            <Button
+                                                variant="outline"
+                                                disabled={busy}
+                                                onclick={() =>
+                                                    run(
+                                                        (check) => openUpdate(check, entry, update),
+                                                        true
+                                                    )}>Open update in editor</Button
+                                            >
+                                            <Button
+                                                disabled={busy}
+                                                onclick={() =>
+                                                    run((check) =>
+                                                        approveUpdate(check, entry, update)
+                                                    )}>Approve update</Button
+                                            >
+                                        </div>
+                                    </aside>
+                                {/if}
                                 {#if owned}
                                     <form
                                         class="grid gap-2"
@@ -906,7 +1028,7 @@
                                         variant="outline"
                                         disabled={busy}
                                         onclick={() => run((check) => download(check, entry))}
-                                        >Download GPX</Button
+                                        >Download included snapshot</Button
                                     >
                                     {#if owned}<Button
                                             disabled={busy}
@@ -1017,6 +1139,14 @@
         border-radius: 9999px;
         padding: 0.1rem 0.45rem;
         color: var(--muted-foreground);
+        font-size: 0.65rem;
+        line-height: 1.3;
+    }
+    .update-badge {
+        border-radius: 0.25rem;
+        padding: 0.15rem 0.4rem;
+        background: var(--primary);
+        color: var(--primary-foreground);
         font-size: 0.65rem;
         line-height: 1.3;
     }
