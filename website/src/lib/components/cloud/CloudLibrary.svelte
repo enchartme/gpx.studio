@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { getCloudLinks } from './links';
     import CollectionsPanel from './CollectionsPanel.svelte';
     import { captureInvitation } from './collections';
     import { onMount } from 'svelte';
@@ -13,7 +14,7 @@
     import { loadFiles } from '$lib/actions/file-actions';
     import { selectedFileIds } from '$lib/engine/selection-helpers';
     import {
-        CloudLinks,
+        type CloudLinks,
         CLOUD_PAGE_SIZE,
         openCloudFile,
         saveCloudDraft,
@@ -23,7 +24,6 @@
         cloudConfigured,
         cloudGateway,
         cloudPanel,
-        cloudProject,
         cloudProviders,
         cloudUser,
         initializeCloud,
@@ -53,13 +53,7 @@
     let libraryOwner: string | undefined;
 
     onMount(() => {
-        let storage: Storage | undefined;
-        try {
-            storage = localStorage;
-        } catch {
-            /* Memory-only links remain available. */
-        }
-        links = new CloudLinks(cloudProject, storage);
+        links = getCloudLinks();
         pendingToken = captureInvitation();
         if (pendingToken) cloudPanel.set('collections');
         else if (new URL(location.href).searchParams.has('code')) cloudPanel.set('account');

@@ -1,3 +1,10 @@
+import { getCloudLinks } from '$lib/components/cloud/links';
+import {
+    readCloudIdentity,
+    withCloudIdentity,
+    withoutCloudIdentity,
+} from '$lib/components/cloud/identity';
+import * as cloudConfig from '$env/static/public';
 import { browser } from '$app/environment';
 import { get, writable, type Readable, type Writable } from 'svelte/store';
 import { FileColorAllocator } from '$lib/engine/file-colors';
@@ -274,8 +281,25 @@ class Engine {
      * has none (the name on disk, without extension). The files that cannot be read are skipped,
      * the first one that was read is selected.
      */
-    loadFiles(files: { data: Uint8Array; name: string }[]) {
-        return this.run((b) => b.load_files(files));
+    async loadFiles(files: { data: Uint8Array; name: string }[]) {
+        const before = new Set(get(this.order));
+        const result = await this.run((b) => b.load_files(files));
+        if (!files.some((file) => readCloudIdentity(file.data))) return result;
+        const imported = get(this.order).filter((id) => !before.has(id));
+        for (const id of imported) {
+            const bytes =
+                files.length === 1 && imported.length === 1
+                    ? files[0].data
+                    : await this.exportRawFile(id, ALL_EXPORT_OPTIONS);
+            const identity = bytes && readCloudIdentity(bytes);
+            if (
+                identity &&
+                identity.project.replace(/\/$/, '') ===
+                    cloudConfig.PUBLIC_SUPABASE_URL.replace(/\/$/, '')
+            )
+                getCloudLinks().remember(id, identity);
+        }
+        return result;
     }
 
     duplicate() {
@@ -889,9 +913,9 @@ class Engine {
      * A file as GPX (UTF-8 bytes), `undefined` if it does not exist. The options say which data of the
      * trackpoints to keep.
      */
-    exportFile(
+    private exportRawFile(
         fileId: string,
-        options: ExportOptions = ALL_EXPORT_OPTIONS
+        options: ExportOptions
     ): Promise<Uint8Array<ArrayBuffer> | undefined> {
         return this.read(
             (b) =>
@@ -906,6 +930,18 @@ class Engine {
                 ),
             undefined
         );
+    }
+    exportFile(
+        fileId: string,
+        options: ExportOptions = ALL_EXPORT_OPTIONS
+    ): Promise<Uint8Array<ArrayBuffer> | undefined> {
+        return this.exportRawFile(fileId, options).then((bytes) => {
+            if (!bytes) return bytes;
+            const link = getCloudLinks().get(fileId);
+            return link
+                ? withCloudIdentity(bytes, { ...link, project: cloudConfig.PUBLIC_SUPABASE_URL })
+                : withoutCloudIdentity(bytes);
+        });
     }
 
     /** The data that some files have, which the options of `exportFile` can leave out. */

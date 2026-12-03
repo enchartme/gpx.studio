@@ -1,3 +1,4 @@
+import { fileDeleteApi } from '../website/src/lib/server/file-delete-api';
 import { collectionApi, type CollectionEnv } from '../website/src/lib/server/collection-api';
 import { routingProxy } from '../website/src/lib/server/routing-proxy';
 
@@ -9,6 +10,7 @@ export default {
         if (path === '/api/routing/route' || path === '/api/routing/route/') {
             return routingProxy(request);
         }
+        if (path.startsWith('/api/cloud/files/')) return fileDeleteApi(request, env);
         if (path.startsWith('/api/collections/')) return collectionApi(request, env);
         if (path.startsWith('/api/')) {
             return Promise.resolve(Response.json({ message: 'Not found.' }, { status: 404 }));

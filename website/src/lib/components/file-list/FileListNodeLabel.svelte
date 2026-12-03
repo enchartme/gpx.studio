@@ -1,4 +1,6 @@
 <script lang="ts">
+    import CloudFileMenu from '$lib/components/cloud/CloudFileMenu.svelte';
+    let cloudContextOpen = $state(false);
     import { Button } from '$lib/components/ui/button';
     import * as ContextMenu from '$lib/components/ui/context-menu';
     import Shortcut from '$lib/components/Shortcut.svelte';
@@ -124,6 +126,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <ContextMenu.Root
     onOpenChange={(open) => {
+        cloudContextOpen = open;
         if (open) {
             // the file is open for good once its menu is (the desktop app)
             engine.keepPreview([node.fileId]);
@@ -364,5 +367,10 @@
                 <Shortcut key="⌫" ctrl={true} />
             </ContextMenu.Item>
         {/if}
+        {#if node.type === 'file' && !embedding}<CloudFileMenu
+                localId={node.fileId}
+                active={cloudContextOpen}
+                title={fileState.structure.name}
+            />{/if}
     </ContextMenu.Content>
 </ContextMenu.Root>

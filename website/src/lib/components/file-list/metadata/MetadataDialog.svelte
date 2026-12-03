@@ -1,4 +1,14 @@
 <script lang="ts">
+    import { get } from 'svelte/store';
+    import { toast } from 'svelte-sonner';
+    import { cloudUser } from '$lib/components/cloud/client';
+    import { cloudLinkChanges } from '$lib/components/cloud/links';
+    import {
+        ownsCloudFile,
+        renameCloudTitle,
+        cloudActionBusy,
+    } from '$lib/components/cloud/actions';
+    let saving = $state(false);
     import { Button } from '$lib/components/ui/button';
     import { Input } from '$lib/components/ui/input';
     import { Textarea } from '$lib/components/ui/textarea';
@@ -47,26 +57,45 @@
     let renamed = $derived(node.type === 'file' && name !== fileState.structure.name);
     let renameFile = $state(true);
 
+    let cloudRename = $derived.by(() => {
+        void $cloudLinkChanges;
+        void $cloudUser;
+        return node.type === 'file' && ownsCloudFile(node.fileId);
+    });
     async function save() {
-        // closes the dialog now: `open` follows `editMetadata`, and the change of the file would
-        // open the dialog again before the effect below has reset it
-        editMetadata.current = false;
-        open = false;
-        // the file on the disk first: nothing is changed if it cannot be renamed (the name of
-        // another file, for instance)
-        if (
-            renamed &&
-            renameFile &&
-            fileName !== undefined &&
-            fileName !== name &&
-            node.type === 'file'
-        ) {
-            if (!(await engine.renameFile(node.fileId, name))) {
-                showEngineError();
-                return;
+        if (saving || $cloudActionBusy) return;
+        saving = true;
+        const originalSelection = JSON.stringify(get(engine.selection));
+        try {
+            if (cloudRename && renamed) {
+                await renameCloudTitle(node.fileId, name);
+                if (JSON.stringify(get(engine.selection)) !== originalSelection)
+                    throw Error('Selection changed. Reopen Info to update the local name.');
             }
+            // closes the dialog now: `open` follows `editMetadata`, and the change of the file would
+            // open the dialog again before the effect below has reset it
+            editMetadata.current = false;
+            open = false;
+            // the file on the disk first: nothing is changed if it cannot be renamed (the name of
+            // another file, for instance)
+            if (
+                renamed &&
+                renameFile &&
+                fileName !== undefined &&
+                fileName !== name &&
+                node.type === 'file'
+            ) {
+                if (!(await engine.renameFile(node.fileId, name))) {
+                    showEngineError();
+                    return;
+                }
+            }
+            await engine.metadata(name, description);
+        } catch (reason) {
+            toast.error(reason instanceof Error ? reason.message : 'The name could not be saved.');
+        } finally {
+            saving = false;
         }
-        engine.metadata(name, description);
     }
 
     $effect(() => {
@@ -90,7 +119,11 @@
                 <Label for="rename-file">{i18n._('menu.metadata.rename_file')}</Label>
             </div>
         {/if}
-        <Button variant="outline" onclick={save}>
+        {#if cloudRename}<p class="text-xs text-muted-foreground">
+                Renaming also updates the title in your cloud library. Collection snapshot titles
+                stay with their saved revisions.
+            </p>{/if}
+        <Button variant="outline" disabled={saving || $cloudActionBusy} onclick={save}>
             <Save size="16" />
             {i18n._('menu.metadata.save')}
         </Button>

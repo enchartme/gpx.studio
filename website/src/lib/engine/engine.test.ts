@@ -1,3 +1,5 @@
+import { getCloudLinks } from '$lib/components/cloud/links';
+import { readCloudIdentity, withCloudIdentity } from '$lib/components/cloud/identity';
 // The frontend side of the engine, against the real engine (the WASM module of `wasm`, which has
 // to be built: `wasm-pack build --target bundler` in `wasm`).
 import assert from 'node:assert/strict';
@@ -505,4 +507,28 @@ describe('visibility', () => {
         await engine.setSelectionHidden(false);
         assert.equal(isHidden(state(), id), false);
     });
+});
+
+it('keeps cloud file identity through download, edit, reimport and another export', async () => {
+    const link = {
+        ownerId: '00000000-0000-0000-0000-000000000001',
+        fileId: '00000000-0000-0000-0000-000000000002',
+        revisionId: '00000000-0000-0000-0000-000000000003',
+        project: 'https://test.supabase.co',
+    };
+    await engine.loadFiles([
+        { data: withCloudIdentity(new Uint8Array(fixture('simple')), link), name: 'Cloud' },
+    ]);
+    const first = get(engine.order)[0];
+    assert.equal(getCloudLinks().get(first)?.fileId, link.fileId);
+    await engine.metadata('Edited cloud track', 'Edited locally');
+    const downloaded = (await engine.exportFile(first))!;
+    assert.equal(readCloudIdentity(downloaded)?.fileId, link.fileId);
+    await engine.loadFiles([{ data: downloaded, name: 'Reimported' }]);
+    const second = get(engine.order).find((id) => id !== first)!;
+    assert.equal(getCloudLinks().get(second)?.revisionId, link.revisionId);
+    assert.equal(readCloudIdentity((await engine.exportFile(second))!)?.fileId, link.fileId);
+    getCloudLinks().forgetFile(link.fileId, link.ownerId);
+    assert.equal(readCloudIdentity((await engine.exportFile(first))!), undefined);
+    assert.equal(readCloudIdentity((await engine.exportFile(second))!), undefined);
 });

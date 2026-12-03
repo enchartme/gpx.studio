@@ -45,18 +45,24 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Local document -> cloud identity only. GPX bytes and auth tokens are never stored here. */
 export class CloudLinks {
-    private links: Record<string, CloudLink> = {};
+    private links: Record<string, CloudLink | null> = {};
     private key: string;
     constructor(
         project: string,
-        private storage?: Pick<Storage, 'getItem' | 'setItem'>
+        private storage?: Pick<Storage, 'getItem' | 'setItem'>,
+        private changed?: () => void
     ) {
         this.key = `gpxstudio:cloud-links:v1:${project}`;
         try {
             const parsed: unknown = JSON.parse(storage?.getItem(this.key) ?? '{}');
             if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
                 for (const [id, value] of Object.entries(parsed)) {
-                    if (!uuid.test(id) || !value || typeof value !== 'object') continue;
+                    if (!uuid.test(id)) continue;
+                    if (value === null) {
+                        this.links[id] = null;
+                        continue;
+                    }
+                    if (!value || typeof value !== 'object') continue;
                     const link = value as CloudLink;
                     if (
                         [link.ownerId, link.fileId, link.revisionId].every(
@@ -72,10 +78,24 @@ export class CloudLinks {
         }
     }
     get(localId: string): CloudLink | undefined {
-        return this.links[localId];
+        return this.links[localId] ?? undefined;
+    }
+    isDetached(localId: string): boolean {
+        return this.links[localId] === null;
+    }
+    forgetFile(fileId: string, ownerId: string): void {
+        for (const [id, link] of Object.entries(this.links))
+            if (link?.fileId === fileId && link.ownerId === ownerId) this.links[id] = null;
+        this.changed?.();
+        try {
+            this.storage?.setItem(this.key, JSON.stringify(this.links));
+        } catch {
+            /* Optional persistence. */
+        }
     }
     remember(localId: string, link: CloudLink): boolean {
         this.links[localId] = link;
+        this.changed?.();
         try {
             if (!this.storage) return false;
             this.storage.setItem(this.key, JSON.stringify(this.links));
@@ -116,7 +136,7 @@ export async function saveCloudDraft(
     const previous = links.get(draft.localId);
     if (previous && previous.ownerId !== user.id) {
         throw new CloudError(
-            'This draft is linked to another account. Sign in to that account, or export and import a separate local copy.'
+            'This draft is linked to another account. Sign in to that account, or use a separate unlinked local draft.'
         );
     }
     if (draft.bytes.byteLength === 0 || draft.bytes.byteLength > MAX_GPX_BYTES) {

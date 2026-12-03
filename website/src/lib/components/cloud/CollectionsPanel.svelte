@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { withCloudIdentity } from './identity';
+    import { cloudProject } from './client';
     import { engine } from '$lib/engine';
     import { loadFiles } from '$lib/actions/file-actions';
     import { boundsManager } from '$lib/state/bounds';
@@ -222,11 +224,24 @@
         check();
         entries = snapshots;
         if (!snapshots.length) throw Error('This collection has no accessible tracks to open.');
+        let opened = 0;
         const ids = await openCollectionEntries(snapshots, {
             check,
             download: (path) => cloudGateway.download(path),
-            importFile: (bytes, title) =>
-                loadFiles([new File([bytes], `${title}.gpx`, { type: 'application/gpx+xml' })]),
+            importFile: async (bytes, title) => {
+                const entry = snapshots[opened++];
+                const identity = {
+                    project: cloudProject,
+                    ownerId: entry.object_path.split('/')[0],
+                    fileId: entry.file_id,
+                    revisionId: entry.revision_id,
+                };
+                return loadFiles([
+                    new File([withCloudIdentity(bytes, identity)], `${title}.gpx`, {
+                        type: 'application/gpx+xml',
+                    }),
+                ]);
+            },
             progress: (done, total) => {
                 openingProgress = `Opening tracks… ${done} / ${total}`;
             },
@@ -243,7 +258,14 @@
         if (failure) throw failure;
         check();
         if (!data) throw Error('The saved snapshot could not be downloaded.');
-        const url = URL.createObjectURL(data);
+        const bytes = withCloudIdentity(new Uint8Array(await data.arrayBuffer()), {
+            project: cloudProject,
+            ownerId: entry.object_path.split('/')[0],
+            fileId: entry.file_id,
+            revisionId: entry.revision_id,
+        });
+        check();
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/gpx+xml' }));
         const link = document.createElement('a');
         link.href = url;
         link.download = `${entry.title.replace(/[\\/:*?"<>|]/g, '-') || 'track'}.gpx`;

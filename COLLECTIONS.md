@@ -19,8 +19,8 @@ is unchanged; this release supplies the viewer URL and copyable iframe code.
    | `SUPABASE_URL` | Plain variable | Same project URL as `PUBLIC_SUPABASE_URL` |
    | `SUPABASE_SECRET_KEY` | Secret | A Supabase backend secret key (`sb_secret_...`), or the existing legacy service-role key |
 
-   The intended key description is: “GPX Studio Worker: serves approved GPX snapshots
-   in published collection embeds. Server-side only; bypasses RLS.” The key has
+   The intended key description is: “GPX Studio Worker: serves published GPX snapshots and permanently deletes
+   owner-requested cloud files/revisions. Server-side only; bypasses RLS.” The key has
    project-wide service-role privileges, not a custom collection-only database role.
    It must never be named `PUBLIC_*`, supplied to browser code, or committed.
 3. Keep the existing public **build** variables. They configure browser sign-in,
@@ -191,3 +191,47 @@ If a download/import fails, the dialog reports how many copies opened and keeps
 them. Editing/saving these copies does not overwrite another user's cloud file
 or the collection's pinned revisions. No database or runtime configuration change
 is needed.
+
+## Cloud identity and track context menus
+
+GPX downloads from linked editor drafts and the collection dialog carry a standard
+GPX metadata link containing the Supabase project, owner ID, stable cloud file ID
+and base revision ID. Importing that GPX into this fork restores the cloud link;
+editing and saving creates a new revision of the same file. A stale base revision
+produces a conflict instead of replacing newer work. The marker contains no auth
+credentials and never grants access: ownership and RLS still govern cloud writes.
+Editors that discard GPX metadata links can remove continuity. Older downloads
+without a marker cannot be matched reliably; open the existing cloud file first.
+Duplicating a draft makes a separate, unlinked copy, suitable for a new cloud file.
+
+The context menu on a linked file tab offers **Update in the cloud**, **Delete from
+the cloud**, and **Remove from COLLECTION** for entries the signed-in user can
+remove. Actions target the whole GPX file, not just one segment inside it. Owners
+can rename the file in **Info**; saving the name also updates the private library
+`gpxfiles.title`. Existing pinned collection snapshot titles/geometry remain with
+their saved revision until explicitly replaced. Updating a cloud file never
+silently changes another user's copy or an approved collection snapshot.
+
+**Delete from the cloud** is permanent and requires confirmation. It removes the
+file, all committed and pending revisions, their Storage objects, and all entries
+referencing that file in every collection. Collections and unrelated files remain.
+Local drafts are kept and detached, so saving one again starts a new cloud file.
+This differs from **Remove from COLLECTION**, which removes only that entry and
+keeps the cloud file, revisions, other collections and local drafts.
+
+Apply `encharted-access-gateway/supabase/migrations/20261203000000_gpxstudio_file_deletion.sql`
+after the existing migrations, then redeploy the Worker. It uses the existing
+runtime `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; no additional secret is needed.
+`DELETE /api/cloud/files/:fileId` validates the caller's Supabase access token,
+then calls service-only deletion RPCs. The unexposed private deletion queue records
+object paths for retries. Collection references are revoked before Storage cleanup;
+metadata removal finishes only after all objects are absent. An interrupted delete
+can leave the file hidden and collection entries removed: retry the same delete to
+finish. Completed requests are idempotent. Local Vite needs a Worker/API proxy for
+permanent deletion; other owner actions use Supabase's existing authenticated API.
+
+Regression coverage includes GPX identity round trips against the WASM engine,
+optimistic revision continuity, authentication, path validation, interrupted
+cleanup, owner-only RPCs and removal of references across collections. Use the
+shared repository's `supabase/tests/gpxstudio-file-deletion.sql` only with a fresh
+disposable PostgreSQL database.

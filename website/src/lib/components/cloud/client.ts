@@ -1,9 +1,11 @@
+import { withCloudIdentity } from './identity';
 import { browser } from '$app/environment';
 import * as config from '$env/static/public';
 import { createClient, type SupabaseClient, type User, type Provider } from '@supabase/supabase-js';
 import { writable } from 'svelte/store';
 import {
     CloudError,
+    MAX_GPX_BYTES,
     CLOUD_PAGE_SIZE,
     type CloudGateway,
     type CloudFile,
@@ -84,6 +86,15 @@ export const cloudGateway: CloudGateway = {
         return data as Reservation;
     },
     async upload(reservation, bytes) {
+        if (!activeUser) throw new CloudError('Sign in before saving.');
+        bytes = withCloudIdentity(bytes, {
+            project: cloudProject,
+            ownerId: activeUser.id,
+            fileId: reservation.file_id,
+            revisionId: reservation.revision_id,
+        });
+        if (bytes.byteLength > MAX_GPX_BYTES)
+            throw new CloudError('The GPX file including cloud identity exceeds 25 MiB.');
         const { error } = await requireCloudClient()
             .storage.from(reservation.bucket_id)
             .upload(reservation.object_path, new Blob([bytes], { type: 'application/gpx+xml' }), {
