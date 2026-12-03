@@ -6,6 +6,7 @@
     import { map } from '$lib/components/map/map';
     import { PUBLIC_MAPTILER_KEY } from '$env/static/public';
     import { settings } from '$lib/state/settings';
+    import type { CollectionMapProjection } from '$lib/data/collection-embed-config';
     import { asset } from '$app/paths';
 
     const { currentBasemap } = settings;
@@ -15,17 +16,24 @@
         geolocate = true,
         geocoder = true,
         hash = true,
+        projection = 'globe',
         class: className = '',
     }: {
         maptilerKey?: string;
         geolocate?: boolean;
         geocoder?: boolean;
         hash?: boolean;
+        projection?: CollectionMapProjection;
         class?: string;
     } = $props();
 
     let webgl2Supported = $state(true);
     let embeddedApp = $state(false);
+    let mapInitialized = $state(false);
+
+    $effect(() => {
+        if (mapInitialized) map.setProjection(projection);
+    });
 
     onMount(() => {
         let gl = document.createElement('canvas').getContext('webgl2');
@@ -47,7 +55,8 @@
             language = 'en';
         }
 
-        map.init(maptilerKey, language, hash, geocoder, geolocate);
+        map.init(maptilerKey, language, hash, geocoder, geolocate, projection);
+        mapInitialized = true;
     });
 
     onDestroy(() => {

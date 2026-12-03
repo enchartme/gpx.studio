@@ -1,3 +1,5 @@
+export type CollectionMapProjection = 'globe' | 'mercator';
+
 export type CollectionTrackStyle = {
     start_mark: boolean;
     end_mark: boolean;
@@ -7,6 +9,7 @@ export type CollectionTrackStyle = {
 };
 export type CollectionEmbedConfig = {
     basemap?: string;
+    projection?: CollectionMapProjection;
     view: { header: boolean; track_selector: boolean; elevation: boolean };
     track_style: CollectionTrackStyle;
 };
@@ -40,15 +43,18 @@ export function parseCollectionEmbedConfig(value: unknown): CollectionEmbedConfi
     if (value === undefined) return defaultCollectionEmbedConfig();
     if (
         !object(value) ||
-        !keys(
-            value,
-            value.basemap === undefined
-                ? ['view', 'track_style']
-                : ['view', 'track_style', 'basemap']
-        ) ||
+        !keys(value, [
+            'view',
+            'track_style',
+            ...(value.basemap === undefined ? [] : ['basemap']),
+            ...(value.projection === undefined ? [] : ['projection']),
+        ]) ||
         (value.basemap !== undefined &&
             (typeof value.basemap !== 'string' ||
                 !/^([a-zA-Z][a-zA-Z0-9]{0,63})?$/.test(value.basemap))) ||
+        (value.projection !== undefined &&
+            value.projection !== 'globe' &&
+            value.projection !== 'mercator') ||
         !object(value.view) ||
         !object(value.track_style)
     )
@@ -75,6 +81,7 @@ export function parseCollectionEmbedConfig(value: unknown): CollectionEmbedConfi
         throw Error('Invalid collection embed configuration.');
     return {
         ...(value.basemap === undefined ? {} : { basemap: value.basemap }),
+        ...(value.projection === undefined ? {} : { projection: value.projection }),
         view: { ...view },
         track_style: { ...style },
     } as CollectionEmbedConfig;

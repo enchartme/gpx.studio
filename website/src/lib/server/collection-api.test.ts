@@ -164,6 +164,8 @@ it('does not forward upstream redirects or error bodies containing internal path
 it('returns only validated collection presentation and supports pre-migration manifests', async () => {
     const config = defaultCollectionEmbedConfig();
     config.view.header = true;
+    config.projection = 'mercator';
+    config.basemap = 'mapboxCustom';
     config.track_style.color = '#00ff00';
     const manifest = { slug: 'class-fall-2026', title: 'Class', description: '', tracks: [] };
     const styled = await collectionApi(request(), env, async () =>

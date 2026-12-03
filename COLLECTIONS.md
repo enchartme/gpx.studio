@@ -279,3 +279,28 @@ Members/viewers do not gain access to unapproved updates or unrelated private
 history. Withdrawing all submissions removes the collection owner's review access.
 Renaming the private library title alone does not create a new GPX snapshot; save a
 new cloud revision to submit changed file content for review.
+
+## Collection map projection
+
+Apply `encharted-access-gateway/supabase/migrations/20261203020000_gpxstudio_collection_projection.sql`
+after the collection updates migration, then redeploy the Studio. No new secrets
+or website embed changes are required.
+
+In **Collection settings → Embedded view → Map projection**, the owner can select
+**Globe**, **Mercator**, or **Studio default (Globe)**. Save collection settings to
+apply it to published collection viewers on their next load/refresh. The optional
+`embed_config.projection` value is `"globe"` or `"mercator"`; resetting to Studio
+default removes the override. Existing collections retain their current Globe
+appearance. The same owner-only RLS and presentation validation apply.
+
+Only the renderer's projection changes. The selected basemap, Mapbox style tile
+URLs (including Retina tiles), layers, paint, labels and shared track styling are
+preserved. Globe smoothly becomes Mercator at high zoom; Mercator stays flat.
+The override also survives asynchronous basemap loads and collection refreshes.
+It applies to the collection viewer, rather than personal editing preferences.
+
+The current renderer is MapLibre GL JS, using Mercator tiles from the custom
+Mapbox style. [MapLibre's projection support](https://github.com/maplibre/maplibre-gl-js/blob/main/developer-guides/globe.md)
+does not include Mapbox GL JS's Equal Earth, Albers, Lambert conformal conic,
+Natural Earth or Winkel Tripel reprojection of these tiles. Those choices are
+not offered by this selector.

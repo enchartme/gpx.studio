@@ -98,6 +98,8 @@ it('stops at failed downloads, changed snapshots, corrupt GPX and aborted loads'
 it('loads owner presentation and rejects a malformed embed configuration', async () => {
     const config = defaultCollectionEmbedConfig();
     config.view.header = true;
+    config.projection = 'mercator';
+    config.basemap = 'mapboxCustom';
     config.track_style.color = '#123456';
     const result = await publishedCollection(manifest.slug, async () =>
         Response.json({ ...manifest, embed_config: config })

@@ -34,6 +34,7 @@ function fakeMap() {
         sources,
         layers,
         on: () => {},
+        off: () => {},
         setStyle: () => {},
         getPitch: () => 0,
         getTerrain: () => null,
@@ -57,8 +58,15 @@ function setUp(fake: ReturnType<typeof fakeMap>) {
         return tree;
     });
     const store = writable<MapLibreMap | null>(null);
-    const manager = new StyleManager(store, '');
+    const manager = createStyleManager(store, '');
     store.set(fake as unknown as MapLibreMap);
+    return manager;
+}
+
+const managers: StyleManager[] = [];
+function createStyleManager(...args: ConstructorParameters<typeof StyleManager>) {
+    const manager = new StyleManager(...args);
+    managers.push(manager);
     return manager;
 }
 
@@ -70,6 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    managers.splice(0).forEach((manager) => manager.destroy());
     delete overlays[ID];
     delete overlays.plainUrl;
     settings.currentOverlays.update((tree) => {
@@ -142,7 +151,7 @@ describe('StyleManager, with the style URL of an extension', () => {
             return tree;
         });
         const store = writable<MapLibreMap | null>(null);
-        const manager = new StyleManager(store, '');
+        const manager = createStyleManager(store, '');
         store.set(fakeMap() as unknown as MapLibreMap);
         await manager.updateOverlays();
         assert.ok(!urls.includes(URL_A));
@@ -212,7 +221,7 @@ describe('StyleManager, with the style URL of an extension', () => {
         });
         const fake = fakeMap();
         const store = writable<MapLibreMap | null>(null);
-        const manager = new StyleManager(store, '');
+        const manager = createStyleManager(store, '');
         store.set(fake as unknown as MapLibreMap);
         await manager.updateOverlays();
         assert.ok(fake.sources.has('tiles'));
@@ -237,7 +246,7 @@ describe('StyleManager, with a basemap of the open satellite imagery', () => {
                 layers: [{ id: 'satellite', type: 'raster', source: 'satellite' }],
             },
         });
-        const manager = new StyleManager(writable<MapLibreMap | null>(null), 'key');
+        const manager = createStyleManager(writable<MapLibreMap | null>(null), 'key');
         const built = await manager.buildStyle('libertySatellite');
         assert.equal(
             (built.sources.satellite as { attribution?: string }).attribution,
@@ -249,4 +258,50 @@ describe('StyleManager, with a basemap of the open satellite imagery', () => {
         );
         assert.equal((built.sources.other as { attribution?: string }).attribution, undefined);
     });
+});
+
+it('keeps basemap content and the latest projection when an asynchronous style fetch completes', async () => {
+    const manager = new StyleManager(writable<MapLibreMap | null>(null), 'test-key');
+    const basemap: StyleSpecification = {
+        version: 8,
+        sources: {
+            styled: {
+                type: 'raster',
+                tiles: ['https://example.test/{z}/{x}/{y}@2x.png'],
+                tileSize: 512,
+            },
+        },
+        layers: [
+            { id: 'styled', type: 'raster', source: 'styled', paint: { 'raster-opacity': 0.8 } },
+        ],
+        sprite: 'https://example.test/sprite',
+        glyphs: 'https://example.test/{fontstack}/{range}.pbf',
+    };
+    const before = structuredClone(basemap);
+    let release!: (value: StyleSpecification) => void;
+    manager.get = () =>
+        new Promise((resolve) => {
+            release = resolve;
+        });
+    try {
+        const pending = manager.buildStyle('openStreetMap');
+        manager.setProjection('mercator');
+        release(basemap);
+        const style = await pending;
+        assert.deepEqual(style.projection, { type: 'mercator' });
+        assert.deepEqual(style.sources.styled, before.sources.styled);
+        assert.deepEqual(
+            style.layers.find((layer) => layer.id === 'styled'),
+            before.layers[0]
+        );
+        assert.equal(style.sprite, before.sprite);
+        assert.equal(style.glyphs, before.glyphs);
+        assert.deepEqual(basemap, before);
+        manager.setProjection('globe');
+        const next = manager.buildStyle('openStreetMap');
+        release(basemap);
+        assert.deepEqual((await next).projection, { type: 'globe' });
+    } finally {
+        manager.destroy();
+    }
 });

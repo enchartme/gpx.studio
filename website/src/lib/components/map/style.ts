@@ -6,6 +6,7 @@ import type {
     StyleSpecification,
 } from 'maplibre-gl';
 import { settings } from '$lib/state/settings';
+import type { CollectionMapProjection } from '$lib/data/collection-embed-config';
 import { get, type Writable } from 'svelte/store';
 import {
     basemaps,
@@ -65,29 +66,60 @@ export class StyleManager {
     private _map: Writable<Map | null>;
     private _maptilerKey: string;
     private _pastOverlays: Set<string> = new Set();
+    private _projection: CollectionMapProjection;
+    private _unsubscribes: (() => void)[] = [];
+    private _detachMapEvents?: () => void;
 
-    constructor(map: Writable<Map | null>, maptilerKey: string) {
+    constructor(
+        map: Writable<Map | null>,
+        maptilerKey: string,
+        projection: CollectionMapProjection = 'globe'
+    ) {
+        this._projection = projection;
         this._map = map;
         this._maptilerKey = maptilerKey;
-        this._map.subscribe((map_) => {
-            if (map_) {
-                this.updateBasemap();
-                map_.on('style.load', () => this.updateOverlays());
-                map_.on('pitch', () => this.updateTerrain());
-            }
-        });
-        currentBasemap.subscribe(() => this.updateBasemap());
-        currentOverlays.subscribe(() => this.updateOverlays());
-        opacities.subscribe(() => this.updateOverlays());
-        terrainSource.subscribe(() => this.updateTerrain());
-        customLayers.subscribe(() => this.updateBasemap());
-        i18n.subscribe(() => this.updateBasemap());
-        distanceUnits.subscribe(() => {
-            const map = get(this._map);
-            if (map && (map.getLayer('contours_m') || map.getLayer('contours_ft'))) {
-                this.updateBasemap();
-            }
-        });
+        this._unsubscribes.push(
+            this._map.subscribe((map_) => {
+                this._detachMapEvents?.();
+                this._detachMapEvents = undefined;
+                if (map_) {
+                    this.updateBasemap();
+                    const overlays = () => this.updateOverlays();
+                    const terrain = () => this.updateTerrain();
+                    map_.on('style.load', overlays);
+                    map_.on('pitch', terrain);
+                    this._detachMapEvents = () => {
+                        map_.off('style.load', overlays);
+                        map_.off('pitch', terrain);
+                    };
+                }
+            }),
+            currentBasemap.subscribe(() => this.updateBasemap()),
+            currentOverlays.subscribe(() => this.updateOverlays()),
+            opacities.subscribe(() => this.updateOverlays()),
+            terrainSource.subscribe(() => this.updateTerrain()),
+            customLayers.subscribe(() => this.updateBasemap()),
+            i18n.subscribe(() => this.updateBasemap()),
+            distanceUnits.subscribe(() => {
+                const map = get(this._map);
+                if (map && (map.getLayer('contours_m') || map.getLayer('contours_ft'))) {
+                    this.updateBasemap();
+                }
+            })
+        );
+    }
+
+    destroy() {
+        this._unsubscribes.forEach((unsubscribe) => unsubscribe());
+        this._unsubscribes = [];
+        this._detachMapEvents?.();
+        this._detachMapEvents = undefined;
+    }
+
+    setProjection(projection: CollectionMapProjection) {
+        this._projection = projection;
+        const map = get(this._map);
+        if (map && map.getProjection().type !== projection) map.setProjection({ type: projection });
     }
 
     updateBasemap() {
@@ -95,7 +127,7 @@ export class StyleManager {
         if (!map_) return;
         const basemap = get(currentBasemap);
         this.buildStyle(basemap).then((style) => {
-            if (get(currentBasemap) === basemap) map_.setStyle(style);
+            if (get(this._map) === map_ && get(currentBasemap) === basemap) map_.setStyle(style);
         });
     }
 
@@ -105,7 +137,7 @@ export class StyleManager {
         const style: StyleSpecification = {
             version: 8,
             projection: {
-                type: 'globe',
+                type: this._projection,
             },
             sources: {
                 'empty-source': emptySource,
@@ -154,6 +186,9 @@ export class StyleManager {
 
         style.layers.push(...anchorLayers);
 
+        // A collection refresh may change projection while the basemap is still fetching.
+        // Override only projection; the fetched style's sources, paint and layout remain intact.
+        style.projection = { type: this._projection };
         return style;
     }
 

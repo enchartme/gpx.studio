@@ -63,3 +63,18 @@ it('accepts a collection-owned basemap and legacy settings without one', () => {
     for (const basemap of [null, 2, 'https://example.com/style.json', 'x'.repeat(65)])
         assert.throws(() => parseCollectionEmbedConfig({ ...config, basemap }), /Invalid/);
 });
+
+it('accepts supported projection overrides with a basemap and preserves legacy defaults', () => {
+    const base = { ...defaultCollectionEmbedConfig(), basemap: 'mapboxCustom' };
+    for (const projection of ['globe', 'mercator']) {
+        const config = { ...base, projection };
+        assert.deepEqual(parseCollectionEmbedConfig(config), config);
+    }
+    assert.equal(parseCollectionEmbedConfig(base).projection, undefined);
+    for (const projection of [null, '', 'equalEarth', 'albers', 'Globe', {}, ['globe'], 1])
+        assert.throws(() => parseCollectionEmbedConfig({ ...base, projection }), /Invalid/);
+    assert.throws(
+        () => parseCollectionEmbedConfig({ ...base, projection: 'globe', extra: true }),
+        /Invalid/
+    );
+});

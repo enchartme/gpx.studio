@@ -91,6 +91,7 @@
     let embedConfig = $state(defaultCollectionEmbedConfig());
     let embedThickness = $state(2);
     let collectionBasemap = $state('');
+    let collectionProjection = $state('');
     let inviteRole = $state('contributor');
     let inviteDays = $state(7);
     let inviteUrl = $state('');
@@ -160,6 +161,7 @@
         embedConfig = parseCollectionEmbedConfig(collection.embed_config);
         embedThickness = Number.parseFloat(embedConfig.track_style.thickness);
         collectionBasemap = embedConfig.basemap ?? '';
+        collectionProjection = embedConfig.projection ?? '';
         const [newEntries, newMembers, newInvites, newUpdates] = await Promise.all([
             collectionEntries(collection.id),
             collection.my_role === 'owner' ? collectionMembers(collection.id) : Promise.resolve([]),
@@ -553,8 +555,11 @@
                                             description,
                                             submissions_open: submissionsOpen,
                                             embed_config: parseCollectionEmbedConfig({
-                                                ...embedConfig,
+                                                view: embedConfig.view,
                                                 basemap: collectionBasemap,
+                                                ...(collectionProjection
+                                                    ? { projection: collectionProjection }
+                                                    : {}),
                                                 track_style: {
                                                     ...embedConfig.track_style,
                                                     thickness: `${embedThickness}px`,
@@ -609,6 +614,22 @@
                                                     : basemap}</option
                                             >{/each}
                                     </select>
+                                    <label for="collection-projection">Map projection</label>
+                                    <select
+                                        id="collection-projection"
+                                        class="rounded-md border bg-background p-2"
+                                        bind:value={collectionProjection}
+                                        disabled={busy}
+                                    >
+                                        <option value="">Studio default (Globe)</option>
+                                        <option value="globe">Globe</option>
+                                        <option value="mercator">Mercator</option>
+                                    </select>
+                                    <p class="text-xs text-muted-foreground">
+                                        Changes the projection while keeping the background map's
+                                        layers, colors and labels. Globe becomes flat when zoomed
+                                        in.
+                                    </p>
                                     <label class="flex items-center gap-2"
                                         ><input
                                             type="checkbox"

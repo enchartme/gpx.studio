@@ -7,6 +7,7 @@ import MaplibreGeocoder, {
 import '@maplibre/maplibre-gl-geocoder/dist/maplibre-gl-geocoder.css';
 import { get, writable, type Writable } from 'svelte/store';
 import { settings } from '$lib/state/settings';
+import type { CollectionMapProjection } from '$lib/data/collection-embed-config';
 import { tick } from 'svelte';
 import { ANCHOR_LAYER_KEY, StyleManager } from '$lib/components/map/style';
 import { MapLayerEventManager } from '$lib/components/map/map-layer-event-manager';
@@ -39,12 +40,13 @@ export class MapLibreGLMap {
         language: string,
         hash: boolean,
         geocoder: boolean,
-        geolocate: boolean
+        geolocate: boolean,
+        projection: CollectionMapProjection = 'globe'
     ) {
         maplibregl.setWorkerUrl(workerUrl);
         registerOpenSatelliteProtocol(maptilerKey);
         this._maptilerKey = maptilerKey;
-        this._styleManager = new StyleManager(this._mapStore, this._maptilerKey);
+        this._styleManager = new StyleManager(this._mapStore, this._maptilerKey, projection);
         // MapLibre gives Safari more workers, but only recognizes it by its user agent: not
         // WebKit in the desktop app, where the data of the sources was then processed one source
         // after the other, and the map drew the files a frame before the anchors of the routing
@@ -60,7 +62,7 @@ export class MapLibreGLMap {
             style: {
                 version: 8,
                 projection: {
-                    type: 'globe',
+                    type: projection,
                 },
                 sources: {},
                 layers: [],
@@ -156,9 +158,12 @@ export class MapLibreGLMap {
     }
 
     destroy() {
+        this._styleManager?.destroy();
+        this._styleManager = null;
         if (this._map) {
             this._map.remove();
             this._mapStore.set(null);
+            this._map = null;
         }
         this._unsubscribes.forEach((unsubscribe) => unsubscribe());
         this._unsubscribes = [];
@@ -170,6 +175,10 @@ export class MapLibreGLMap {
                 this._map?.resize();
             });
         }
+    }
+
+    setProjection(projection: CollectionMapProjection) {
+        this._styleManager?.setProjection(projection);
     }
 
     toggle3D() {

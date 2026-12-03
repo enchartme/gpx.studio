@@ -193,7 +193,13 @@
     {#if ready && !tracks.length}<p class="p-4">This collection has no approved tracks yet.</p>{/if}
     {#if viewerActive}
         <div class="grow min-h-40 relative">
-            <Map class="h-full" geocoder={false} geolocate={false} hash={false} /><GPXLayers />
+            <Map
+                class="h-full"
+                geocoder={false}
+                geolocate={false}
+                hash={false}
+                projection={embedConfig.projection ?? 'globe'}
+            /><GPXLayers />
         </div>
         {#if ready && tracks.length && embedConfig.view.elevation}<div
                 class="shrink-0 flex gap-2 p-2"
